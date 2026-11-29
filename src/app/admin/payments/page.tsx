@@ -19,6 +19,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   if (!ayId) return <Empty>No academic year configured.</Empty>;
   const junior = sp.view === "junior";
   const data = await consolidated(ayId, junior ? "JUNIOR" : "STANDARD");
+  const sl = data.separateLabel;
   const payments = await db().list<Payment>(C.payments);
   const editableYears = [data.ay, ...data.historyYears].map((y) => ({ id: y.id, label: y.label }));
   const sum = (f: (r: (typeof data.rows)[number]) => string | null | undefined) => data.rows.reduce((a, r) => a + Number(f(r) ?? 0), 0);
@@ -57,7 +58,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                   {!junior && <><th>Joined</th><th className="num">Exp. (yrs)</th></>}
                   <th className="num">Rate / pt</th>
                   <th className="num">R</th><th className="num">T</th><th className="num">S</th><th className="num">Earned</th><th className="num">Min.</th><th className="num">Payable</th>
-                  <th className="num">Expected ₹</th><th>Points</th>
+                  <th className="num">Expected ₹</th>
+                  {sl && <><th className="num">{sl} pts</th><th className="num">{sl} ₹</th><th className="num">Total expected ₹</th></>}
+                  <th>Points</th>
                   <th className="num">Paid</th><th className="num">Corrected</th><th className="num">Differential</th>
                   {data.historyYears.map((y) => <th key={y.id} className="num">{y.label}</th>)}
                   <th />
@@ -84,6 +87,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                       <td className="num">{fmtPoints(r.minimum)}</td>
                       <td className="num strong">{fmtPoints(r.pointsPayable)}</td>
                       <td className="num">{fmtINR(r.expectedPayment)}</td>
+                      {sl && <><td className="num">{fmtPoints(r.separatePoints)}</td><td className="num">{fmtINR(r.separatePayable)}</td><td className="num strong">{fmtINR(r.totalExpected)}</td></>}
                       <td>{r.pointsSource === "NOT_SUBMITTED" ? <span className="muted small">not submitted</span> : <StatusBadge status={r.submission?.status ?? ""} />}</td>
                       <td className="num">{fmtINR(r.payment?.paidAmount)}</td>
                       <td className="num">{fmtINR(r.payment?.correctedAmount)}</td>
@@ -102,6 +106,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                   <td />
                   <td className="num">{fmtPoints(sum((r) => r.pointsPayable))}</td>
                   <td className="num">{fmtINR(sum((r) => r.expectedPayment))}</td>
+                  {sl && <><td className="num">{fmtPoints(sum((r) => r.separatePoints))}</td><td className="num">{fmtINR(sum((r) => r.separatePayable))}</td><td className="num">{fmtINR(sum((r) => r.totalExpected))}</td></>}
                   <td />
                   <td className="num">{fmtINR(sum((r) => r.payment?.paidAmount))}</td>
                   <td className="num">{fmtINR(sum((r) => r.payment?.correctedAmount))}</td>

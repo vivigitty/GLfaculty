@@ -14,6 +14,7 @@ Storage decision: `docs/adr/0001-yaml-file-storage.md`. Server deployment: `docs
 npm install
 copy .env.example .env.local      # then fill in the values (see below)
 npm run hash-password -- "choose-a-long-admin-password"   # paste the output into .env.local
+npm run hash-password -- "choose-a-research-password" research   # prints RESEARCH_LOGIN_PASSWORD_HASH=…
 npm run seed                      # installs policy + academic year
 npm run dev                       # http://localhost:3000
 ```
@@ -23,6 +24,18 @@ Admin once only if the email fails). Admin and Faculty use separate session cook
 signed in from one browser; sessions extend automatically while in use. Approve & lock requires every
 score line to be Verified (the review page supports select-all bulk verification and expandable
 "how these points arose" details per line).
+
+**Research team verification.** On submission, the Research (R) lines go to the Research team
+(sign in at `/login?role=research`) while Teaching and Service go straight to the Admin. The Admin
+sees the record as *Pending research verification*: T and S can be verified meanwhile, but R lines,
+approved R and Approve & lock stay closed. The Research team verifies each R line (singly or in
+bulk), may recommend different line points or a different R total (reason/remark required), and
+clicks *Verify & send to Admin*. Its recommendation becomes the Admin's starting approved R (line
+overrides, notes and remark carried over, lines left unverified for the Admin), and the Admin then
+verifies all three categories as usual. The Admin can send a completed verification back to the
+Research team with a reason. Submissions without Research lines skip this step; records submitted
+before it existed are not affected. A clarification/resubmission sends the R lines to the Research
+team again.
 
 `npm run seed -- --demo` additionally creates three **fictional** demo faculty and writes their
 access codes to `data/DEMO_ACCESS_CODES.txt` (refused when `NODE_ENV=production`).
@@ -94,7 +107,9 @@ refuses to start on serverless hosts. All services go through one store interfac
 adapter can be added later if volume grows.
 
 ### Security
-- Admin: username + bcrypt hash from environment variables.
+- Admin and Research team: username + bcrypt hash from environment variables (separate accounts,
+  separate session cookies). The Research team sees only Research entries — no Teaching, Service,
+  payments or PDFs.
 - Faculty: pick name + individual system-generated access code (shown to Admin once; only a bcrypt
   hash is stored). Regenerate/revoke invalidates existing sessions. 5 failures → 15-minute lockout.
   Errors never reveal which part was wrong.
@@ -111,6 +126,6 @@ delivered. Delivery/bounce events arrive via `POST /api/email/webhook` (HMAC-sig
 
 ## Deployment checklist
 - Host with a persistent volume (VM, on-prem server, or a container platform with a volume); one instance.
-- `NODE_ENV=production`, strong `SESSION_SECRET` (32+ chars), `ADMIN_LOGIN_PASSWORD_HASH`, HTTPS.
+- `NODE_ENV=production`, strong `SESSION_SECRET` (32+ chars), `ADMIN_LOGIN_PASSWORD_HASH`, `RESEARCH_LOGIN_PASSWORD_HASH`, HTTPS.
 - Schedule `npm run backup` to storage **outside** the server and test `npm run restore` periodically.
 - Do not use `--demo`; do not import sample workbook names/emails/amounts.

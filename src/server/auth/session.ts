@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { env } from "../env";
 import type { Actor } from "../audit";
 import type { Faculty, Session } from "../domain/schemas";
-import { extendSessionIfDue, resolveSession } from "./core";
+import { extendSessionIfDue, resolveSession, staffUsername } from "./core";
 
 type Role = Session["role"];
 
@@ -13,7 +13,7 @@ type Role = Session["role"];
  * silently replaced the Admin session (and vice versa), so the next Admin action on an already
  * open review page failed with "session expired". Separate cookies let both roles coexist.
  */
-export const COOKIES: Record<Role, string> = { ADMIN: "rts_admin_session", FACULTY: "rts_faculty_session" };
+export const COOKIES: Record<Role, string> = { ADMIN: "rts_admin_session", RESEARCH: "rts_research_session", FACULTY: "rts_faculty_session" };
 const LEGACY_COOKIE = "rts_session";
 
 export async function setSessionCookie(role: Role, token: string, expiresAt: string): Promise<void> {
@@ -47,19 +47,30 @@ export async function getAuthFor(role: Role): Promise<{ session: Session; facult
   return a && a.session.role === role ? a : null;
 }
 
-/** Any live session (Admin preferred), for role-neutral routes such as "/" and PDF downloads. */
+/** Any live session (Admin, then Research, then Faculty), for role-neutral routes such as "/". */
 export async function getAuth(): Promise<{ session: Session; faculty: Faculty | null } | null> {
-  return (await getAuthFor("ADMIN")) ?? (await getAuthFor("FACULTY"));
+  return (await getAuthFor("ADMIN")) ?? (await getAuthFor("RESEARCH")) ?? (await getAuthFor("FACULTY"));
 }
 
+/** Where each role lands after signing in, and its sign-in page. */
+export const HOME: Record<Role, string> = { ADMIN: "/admin", RESEARCH: "/research", FACULTY: "/faculty" };
+export const LOGIN: Record<Role, string> = { ADMIN: "/login?role=admin", RESEARCH: "/login?role=research", FACULTY: "/login" };
+
 export type AdminCtx = { session: Session; actor: Actor };
+export type ResearchCtx = { session: Session; actor: Actor };
 export type FacultyCtx = { session: Session; faculty: Faculty; actor: Actor };
 
 /** For pages: redirects to login. For actions: use adminAction. */
 export async function requireAdmin(): Promise<AdminCtx> {
   const a = await getAuthFor("ADMIN");
   if (!a) redirect("/login?role=admin");
-  return { session: a.session, actor: { role: "ADMIN", ref: env().ADMIN_LOGIN_USERNAME } };
+  return { session: a.session, actor: { role: "ADMIN", ref: staffUsername("ADMIN") } };
+}
+
+export async function requireResearch(): Promise<ResearchCtx> {
+  const a = await getAuthFor("RESEARCH");
+  if (!a) redirect(LOGIN.RESEARCH);
+  return { session: a.session, actor: { role: "RESEARCH", ref: staffUsername("RESEARCH") } };
 }
 
 export async function requireFaculty(): Promise<FacultyCtx> {
@@ -71,9 +82,9 @@ export async function requireFaculty(): Promise<FacultyCtx> {
 export class AuthError extends Error {
   constructor(role: Role) {
     super(
-      role === "ADMIN"
-        ? "Your Admin session has expired or you have signed out. Sign in again as Admin (your unsaved entry is still on screen)."
-        : "Your session has expired or you have signed out. Please sign in again.",
+      role === "FACULTY"
+        ? "Your session has expired or you have signed out. Please sign in again."
+        : `Your ${role === "ADMIN" ? "Admin" : "Research team"} session has expired or you have signed out. Sign in again (your unsaved entry is still on screen).`,
     );
     this.name = "AuthError";
   }
@@ -90,7 +101,14 @@ export async function adminAction(): Promise<AdminCtx> {
   const a = await getAuthFor("ADMIN");
   if (!a) throw new AuthError("ADMIN");
   await keepAlive("ADMIN", a.session);
-  return { session: a.session, actor: { role: "ADMIN", ref: env().ADMIN_LOGIN_USERNAME } };
+  return { session: a.session, actor: { role: "ADMIN", ref: staffUsername("ADMIN") } };
+}
+
+export async function researchAction(): Promise<ResearchCtx> {
+  const a = await getAuthFor("RESEARCH");
+  if (!a) throw new AuthError("RESEARCH");
+  await keepAlive("RESEARCH", a.session);
+  return { session: a.session, actor: { role: "RESEARCH", ref: staffUsername("RESEARCH") } };
 }
 
 export async function facultyAction(): Promise<FacultyCtx> {

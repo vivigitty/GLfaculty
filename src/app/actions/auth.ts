@@ -2,8 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { loginAdmin, loginFaculty, logout } from "@/server/auth/core";
-import { clearSessionCookie, clientIp, currentToken, setSessionCookie } from "@/server/auth/session";
+import { loginFaculty, loginStaff, logout } from "@/server/auth/core";
+import { HOME, LOGIN, clearSessionCookie, clientIp, currentToken, setSessionCookie } from "@/server/auth/session";
 
 export type LoginState = { error?: string };
 
@@ -19,19 +19,27 @@ export async function facultyLoginAction(_prev: LoginState, form: FormData): Pro
   redirect("/faculty");
 }
 
-export async function adminLoginAction(_prev: LoginState, form: FormData): Promise<LoginState> {
+async function staffLogin(role: "ADMIN" | "RESEARCH", form: FormData): Promise<LoginState> {
   const v = adminForm.safeParse({ username: form.get("username"), password: form.get("password") });
   if (!v.success) return { error: "Enter your username and password." };
-  const res = await loginAdmin(v.data.username, v.data.password, await clientIp());
+  const res = await loginStaff(role, v.data.username, v.data.password, await clientIp());
   if (!res.ok) return { error: res.error };
-  await setSessionCookie("ADMIN", res.token, res.session.expiresAt);
-  redirect("/admin");
+  await setSessionCookie(role, res.token, res.session.expiresAt);
+  redirect(HOME[role]);
 }
 
-/** Signs out of one role only; a Faculty session open in the same browser is not affected (and vice versa). */
-export async function logoutAction(role: "ADMIN" | "FACULTY"): Promise<void> {
-  const r = role === "ADMIN" ? "ADMIN" : "FACULTY";
+export async function adminLoginAction(_prev: LoginState, form: FormData): Promise<LoginState> {
+  return staffLogin("ADMIN", form);
+}
+
+export async function researchLoginAction(_prev: LoginState, form: FormData): Promise<LoginState> {
+  return staffLogin("RESEARCH", form);
+}
+
+/** Signs out of one role only; sessions for the other roles in the same browser are not affected. */
+export async function logoutAction(role: "ADMIN" | "RESEARCH" | "FACULTY"): Promise<void> {
+  const r = role === "ADMIN" || role === "RESEARCH" ? role : "FACULTY";
   await logout(await currentToken(r));
   await clearSessionCookie(r);
-  redirect(r === "ADMIN" ? "/login?role=admin" : "/login");
+  redirect(LOGIN[r]);
 }

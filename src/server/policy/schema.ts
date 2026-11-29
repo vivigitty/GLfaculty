@@ -132,6 +132,16 @@ export const policySchema = z
         note: z.string().optional(),
       }),
       newAssistantProfessor: z.object({ contractualLoadHours: z.number(), firstYearsOfService: z.number() }),
+      /**
+       * Columns paid at a fixed rupee rate per point instead of counting as T points
+       * (e.g. FPM, owner decision 2026-11-29). The points such hours would have earned
+       * (hours × the row's points-per-hour rate) × ratePerPoint is payable separately,
+       * outside the RTS minimum and the progressive formula. Each column must also be
+       * in pointsConversion.excludedColumns. Absent (v1/v2) → no rate-paid columns.
+       */
+      ratePaidColumns: z
+        .array(z.object({ column: z.string(), ratePerPoint: decimalString, signoff, note: z.string().optional() }))
+        .default([]),
       capExcludedColumns: z.array(z.string()),
       cld: z.object({
         showCompensationSeparately: z.boolean(),
@@ -215,6 +225,13 @@ export const policySchema = z
     const cols = new Set(p.teaching.columns.map((c) => c.key));
     for (const k of [...p.teaching.pointsConversion.excludedColumns, ...p.teaching.capExcludedColumns]) {
       if (!cols.has(k)) ctx.addIssue({ code: "custom", message: `Teaching column ${k} is not defined` });
+    }
+    unique(p.teaching.ratePaidColumns.map((c) => c.column), "teaching.ratePaidColumns");
+    for (const rc of p.teaching.ratePaidColumns) {
+      if (!cols.has(rc.column)) ctx.addIssue({ code: "custom", message: `Teaching column ${rc.column} is not defined` });
+      else if (!p.teaching.pointsConversion.excludedColumns.includes(rc.column)) {
+        ctx.addIssue({ code: "custom", message: `Teaching column ${rc.column} is paid at a rate, so it cannot also count for T points` });
+      }
     }
     if (p.teaching.courseTypes) unique(p.teaching.courseTypes.map((c) => c.key), "teaching.courseTypes");
     // Note: the v1 guardrail forbidding a Disciplinary Committee role was lifted by the

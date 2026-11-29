@@ -38,6 +38,13 @@ export function sessionIdFromToken(token: string | undefined): string | null {
   return id;
 }
 
+export type StaffRole = "ADMIN" | "RESEARCH";
+
+/** The configured username for a staff login (Admin or Research team); also the audit actor ref. */
+export function staffUsername(role: StaffRole): string {
+  return role === "ADMIN" ? env().ADMIN_LOGIN_USERNAME : env().RESEARCH_LOGIN_USERNAME;
+}
+
 async function createSession(role: Session["role"], faculty: Faculty | null): Promise<Session> {
   const now = new Date();
   const ttl = env().SESSION_TTL_MINUTES * 60_000;
@@ -53,29 +60,39 @@ async function createSession(role: Session["role"], faculty: Faculty | null): Pr
       expiresAt: new Date(now.getTime() + ttl).toISOString(),
       revoked: false,
     });
-    const actor: Actor = role === "ADMIN" ? { role: "ADMIN", ref: env().ADMIN_LOGIN_USERNAME } : { role: "FACULTY", ref: faculty?.id ?? "" };
+    const actor: Actor = role === "FACULTY" ? { role: "FACULTY", ref: faculty?.id ?? "" } : { role, ref: staffUsername(role) };
     await audit(tx, actor, { action: "LOGIN", entityType: "session", entityId: session.id });
     return session;
   });
 }
 
-export async function loginAdmin(username: string, password: string, ip: string): Promise<AuthResult> {
-  const keys = [`ip:${ip}`, "admin"];
+/** Username/password login for a configured staff account (Admin or Research team). */
+export async function loginStaff(role: StaffRole, username: string, password: string, ip: string): Promise<AuthResult> {
+  const keys = [`ip:${ip}`, role === "ADMIN" ? "admin" : "research"];
   if (isLocked(keys)) return { ok: false, error: LOCKED_ERROR };
   const e = env();
-  const hash = e.ADMIN_LOGIN_PASSWORD_HASH;
+  const hash = role === "ADMIN" ? e.ADMIN_LOGIN_PASSWORD_HASH : e.RESEARCH_LOGIN_PASSWORD_HASH;
   const userOk = crypto.timingSafeEqual(
     crypto.createHash("sha256").update(username.trim()).digest(),
-    crypto.createHash("sha256").update(e.ADMIN_LOGIN_USERNAME).digest(),
+    crypto.createHash("sha256").update(staffUsername(role)).digest(),
   );
   const passOk = hash ? await bcrypt.compare(password, hash) : false;
   if (!userOk || !passOk) {
     recordFailure(keys);
-    return { ok: false, error: hash ? "Sign-in failed. Check your username and password." : "Admin login is not configured (ADMIN_LOGIN_PASSWORD_HASH)." };
+    const unset = role === "ADMIN" ? "Admin login is not configured (ADMIN_LOGIN_PASSWORD_HASH)." : "Research login is not configured (RESEARCH_LOGIN_PASSWORD_HASH).";
+    return { ok: false, error: hash ? "Sign-in failed. Check your username and password." : unset };
   }
   recordSuccess(keys);
-  const session = await createSession("ADMIN", null);
+  const session = await createSession(role, null);
   return { ok: true, session, token: tokenFor(session.id) };
+}
+
+export async function loginAdmin(username: string, password: string, ip: string): Promise<AuthResult> {
+  return loginStaff("ADMIN", username, password, ip);
+}
+
+export async function loginResearch(username: string, password: string, ip: string): Promise<AuthResult> {
+  return loginStaff("RESEARCH", username, password, ip);
 }
 
 export async function loginFaculty(facultyId: string, code: string, ip: string): Promise<AuthResult> {
@@ -99,7 +116,7 @@ export async function resolveSession(token: string | undefined): Promise<{ sessi
   if (!id) return null;
   const session = await db().get<Session>(C.sessions, id);
   if (!session || session.revoked || Date.parse(session.expiresAt) < Date.now()) return null;
-  if (session.role === "ADMIN") return { session, faculty: null };
+  if (session.role === "ADMIN" || session.role === "RESEARCH") return { session, faculty: null };
   if (!session.facultyId) return null;
   const faculty = await db().get<Faculty>(C.faculty, session.facultyId);
   // A regenerated or revoked access code invalidates every existing session.

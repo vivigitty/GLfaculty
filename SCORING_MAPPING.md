@@ -9,6 +9,22 @@ values**, together with the sign-off comments on the mock-up workbook. Implement
 `config/policy/2025-26.v2.yaml`; every value is editable per academic year in Admin → Policy.
 Where this section conflicts with §3–§14, this section wins. Open items: `docs/OPEN_QUESTIONS.md`.
 
+**vUAT (owner decision 2026-11-29, `config/policy/2025-26.vUAT.yaml`):** FPM teaching no longer earns
+T points. Each teaching column is now one of three kinds:
+
+1. **Point-based** — counts for T points and the progressive payment (PGPM, PGDM, FLEX, XPM, GLPSS, OPGDM).
+2. **Excluded** — no points, no calculation, handled separately (CLD).
+3. **Rate-paid** — no T points; *FPM points* (FPM hours × the row's points-per-hour rate, 1 or 1.25)
+   × the **rate per FPM point** (`teaching.ratePaidColumns`, ₹10,000 for now, editable in Admin →
+   Policy) is payable separately. It is **not** subject to the RTS minimum or the progressive formula
+   and is rounded like the payment. Total payable = points payment + FPM payable.
+
+FPM points have their own **submitted** and **approved** values, separate from R/T/S. Approved FPM
+starts equal to submitted; the Admin can adjust it on the review page (mandatory remark, audited,
+printed on the final PDF) without touching T. Payments and exports use approved FPM. FPM hours do
+**not** count towards the teaching cap in vUAT (`capExcludedColumns`); Admin can change this per
+version ("FPM hours count towards the teaching cap").
+
 | Area | v2 value |
 |---|---|
 | Teaching | Core 1 point / non-CLD hour; elective with ≥ 100 students in one section, evaluated by faculty, 1.25 / hour; FPM hours at the normal rate; GLPSS counts like other non-CLD hours; CLD: no points, no calculation, excluded from payables |
@@ -23,7 +39,7 @@ Where this section conflicts with §3–§14, this section wins. Open items: `do
 | Service | Programme Director PGPM / PGDM 40; PGXPM / FPM 20; Director Research 10; Director Accreditations 20; Chairperson Centre of Excellence 10; Area Chair 10; **Member Disciplinary Action Committee 10** (re-introduced); other club / committee memberships 0; empirical study guidance 0.3 per group (max 10); internship guidance 0.3 per student |
 | Consulting | 70 : 30 faculty : institution after expenses — informational, not RTS points |
 | Eligibility | 200 / 30; prorated by days in service ÷ days in the year for new **and exiting** faculty |
-| Payment | Progressive formula unchanged; final amount rounded **up** to the next rupee |
+| Payment | Progressive formula unchanged; final amount rounded **up** to the next rupee vUAT: + FPM points × FPM rate, outside the formula |
 
 ## 1. Policy precedence
 

@@ -1,9 +1,10 @@
 import Decimal from "decimal.js";
 import { C, db } from "../db";
-import type { AcademicYear, AuditEvent, EmailAttempt, Faculty, RTS, ScoreSnapshot, Submission, SubmissionContent, SubmissionVersion } from "../domain/schemas";
+import type { AcademicYear, AuditEvent, EmailAttempt, Faculty, ResearchReview, RTS, ScoreSnapshot, Submission, SubmissionContent, SubmissionVersion } from "../domain/schemas";
+import { categorySum, isResearchLine } from "../domain/research";
 import { newId } from "../store/fileStore";
 import { audit, SYSTEM, type Actor } from "../audit";
-import { scoreSubmission, totalOf } from "../scoring/engine";
+import { scoreSubmission, submittedSeparatePoints, totalOf } from "../scoring/engine";
 import { validateContent } from "../scoring/validate";
 import { getPolicy } from "../policy/load";
 import type { Policy } from "../policy/schema";
@@ -27,6 +28,37 @@ import { UserError, nowIso, reasonRequired } from "./common";
  */
 
 const RECOMPUTABLE = new Set<Submission["status"]>(["SUBMITTED", "UNDER_REVIEW", "NEEDS_CLARIFICATION", "APPROVED"]);
+
+/**
+ * Research team review after a re-score: keeps the team's line reviews for unchanged lines. A completed
+ * verification stays completed only if every Research line is unchanged; otherwise it goes back to the
+ * Research team. Records from before the Research step (no review) are left as they were.
+ */
+export function recomputedResearchReview(prev: ResearchReview | null | undefined, before: ScoreSnapshot | null, after: ScoreSnapshot, now: string): ResearchReview | null | undefined {
+  if (!prev) return prev;
+  const newLines = after.lines.filter(isResearchLine);
+  if (newLines.length === 0) return { ...prev, status: "NOT_REQUIRED", lineReviews: {}, recommendedR: after.totals.R, remark: "", completedAt: null, updatedAt: now };
+  const lineReviews: ResearchReview["lineReviews"] = {};
+  let unchanged = (before?.lines.filter(isResearchLine).length ?? 0) === newLines.length;
+  for (const l of newLines) {
+    const old = before?.lines.find((x) => x.lineId === l.lineId);
+    const same = Boolean(old && new Decimal(old.points).eq(l.points));
+    if (!same) unchanged = false;
+    const rv = prev.lineReviews[l.lineId];
+    if (rv && same) lineReviews[l.lineId] = rv;
+  }
+  const keepCompleted = prev.status === "COMPLETED" && unchanged;
+  return {
+    ...prev,
+    status: keepCompleted ? "COMPLETED" : "PENDING",
+    lineReviews,
+    recommendedR: categorySum(newLines, "R", lineReviews),
+    // A category-level recommendation no longer applies to a re-scored R (as for the Admin's category remarks).
+    remark: "",
+    completedAt: keepCompleted ? prev.completedAt : null,
+    updatedAt: now,
+  };
+}
 
 export type RecomputeCandidate = {
   submission: Submission;
@@ -174,7 +206,11 @@ export async function recomputeSubmission(id: string, reason: string, actor: Act
       submittedPoints: { ...r.score.totals },
       approvedPoints,
       categoryRemarks: {},
+      // Approved FPM points restart from the recomputed submitted points.
+      approvedSeparatePoints: submittedSeparatePoints(r.score),
+      separateRemarks: {},
       lineReviews,
+      researchReview: recomputedResearchReview(cur.researchReview, cur.submittedScore, r.score, now),
       locked: false,
       approvedAt: null,
       messages: [...cur.messages, { id: newId("msg"), at: now, from: "ADMIN", kind: "POLICY_RECOMPUTE", message: note }],
@@ -190,6 +226,7 @@ export async function recomputeSubmission(id: string, reason: string, actor: Act
       score: r.score,
       submittedPoints: next.submittedPoints!,
       approvedPoints,
+      approvedSeparatePoints: submittedSeparatePoints(r.score),
       createdAt: now,
       createdByRole: actor.role,
       reason: why,
@@ -198,7 +235,7 @@ export async function recomputeSubmission(id: string, reason: string, actor: Act
       action: "SUBMISSION_RECOMPUTED",
       entityType: "submission",
       entityId: id,
-      before: { status: cur.status, policyVersion: cur.policyVersion, submittedPoints: cur.submittedPoints, approvedPoints: cur.approvedPoints, categoryRemarks: cur.categoryRemarks ?? {} },
+      before: { status: cur.status, policyVersion: cur.policyVersion, submittedPoints: cur.submittedPoints, approvedPoints: cur.approvedPoints, categoryRemarks: cur.categoryRemarks ?? {}, approvedSeparatePoints: cur.approvedSeparatePoints ?? {}, separateRemarks: cur.separateRemarks ?? {} },
       after: { status, policyVersion: policy.version, submittedPoints: next.submittedPoints, approvedPoints, removedValues: [...r.removed, ...working.removed], validationIssues: r.issues },
       reason: why,
     });

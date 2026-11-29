@@ -7,7 +7,7 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 const isoDateTime = z.string().datetime({ offset: true });
 const base = { id: z.string(), _rev: z.number().int().positive() };
 
-export const ROLES = ["ADMIN", "FACULTY", "SYSTEM"] as const;
+export const ROLES = ["ADMIN", "RESEARCH", "FACULTY", "SYSTEM"] as const;
 export type ActorRole = (typeof ROLES)[number];
 
 export const FACULTY_CATEGORIES = ["STANDARD", "JUNIOR"] as const;
@@ -143,6 +143,14 @@ export const scoreSnapshotSchema = z.object({
     hoursCountedForCap: decimalString,
     contractualLoadHours: decimalString,
     cldCompensation: decimalString.nullable(),
+    /**
+     * Teaching paid at a fixed rupee rate instead of T points (e.g. FPM). points = hours × the
+     * row's points-per-hour rate; amount = points × ratePerPoint (unrounded). Absent on
+     * snapshots scored before rate-paid columns existed.
+     */
+    separatePayments: z
+      .array(z.object({ column: z.string(), label: z.string(), hours: decimalString, points: decimalString, ratePerPoint: decimalString, amount: decimalString }))
+      .optional(),
   }),
   warnings: z.array(z.object({ code: z.string(), message: z.string(), lineId: z.string().nullable() })),
 });
@@ -160,6 +168,42 @@ export const SUBMISSION_STATUSES = [
 export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
 
 export const LINE_REVIEW_STATUSES = ["UNVERIFIED", "VERIFIED", "DISPUTED", "NEEDS_EVIDENCE"] as const;
+
+export const lineReviewSchema = z.object({
+  status: z.enum(LINE_REVIEW_STATUSES),
+  note: z.string(),
+  approvedPoints: decimalString.nullable(),
+  reason: z.string(),
+  updatedAt: isoDateTime,
+});
+export type LineReview = z.infer<typeof lineReviewSchema>;
+
+/**
+ * Research team verification of the Research (R) lines, done before the Admin can decide on R.
+ * PENDING: waiting for the Research team. COMPLETED: recommendation sent to Admin.
+ * NOT_REQUIRED: the submission has no Research lines. Records created before this step existed
+ * have no `researchReview` and are treated as NOT_REQUIRED.
+ */
+export const RESEARCH_REVIEW_STATUSES = ["PENDING", "COMPLETED", "NOT_REQUIRED"] as const;
+export type ResearchReviewStatus = (typeof RESEARCH_REVIEW_STATUSES)[number];
+
+export const researchReviewSchema = z.object({
+  status: z.enum(RESEARCH_REVIEW_STATUSES),
+  /** Research team's own line reviews (R lines only); copied to the Admin's line reviews on completion. */
+  lineReviews: z.record(z.string(), lineReviewSchema),
+  /** Research team's recommended approved R. */
+  recommendedR: decimalString,
+  /** Remark for the recommended R (required when it differs from submitted R). */
+  remark: z.string(),
+  /** Note to the Admin sent with the recommendation. */
+  note: z.string(),
+  /** Admin's reason when sending the Research lines back to the Research team. */
+  returnedReason: z.string(),
+  cycle: z.number().int().nonnegative(),
+  completedAt: isoDateTime.nullable(),
+  updatedAt: isoDateTime,
+});
+export type ResearchReview = z.infer<typeof researchReviewSchema>;
 
 export const facultySnapshotSchema = z.object({
   displayName: z.string(),
@@ -188,20 +232,20 @@ export const submissionSchema = z.object({
   /** Six category values. submitted = submittedScore.totals; approved is Admin-editable until approval. */
   submittedPoints: rtsSchema.nullable(),
   approvedPoints: rtsSchema.nullable(),
+  /**
+   * Approved points for teaching paid at a rate outside T (e.g. FPM), keyed by teaching column.
+   * Starts equal to the submitted points (submittedScore.teachingInfo.separatePayments); the Admin
+   * may adjust it independently of R/T/S. Absent → equal to submitted.
+   */
+  approvedSeparatePoints: z.record(z.string(), decimalString).optional(),
+  /** Admin remark per rate-paid column, required whenever approved differs from submitted. */
+  separateRemarks: z.record(z.string(), z.string()).optional(),
   /** Admin remark per category, required whenever approved differs from submitted; printed on the final PDF. */
   categoryRemarks: z
     .object({ R: z.string().optional(), T: z.string().optional(), S: z.string().optional() })
     .optional(),
-  lineReviews: z.record(
-    z.string(),
-    z.object({
-      status: z.enum(LINE_REVIEW_STATUSES),
-      note: z.string(),
-      approvedPoints: decimalString.nullable(),
-      reason: z.string(),
-      updatedAt: isoDateTime,
-    }),
-  ),
+  lineReviews: z.record(z.string(), lineReviewSchema),
+  researchReview: researchReviewSchema.nullable().optional(),
   messages: z.array(
     z.object({
       id: z.string(),
@@ -247,6 +291,7 @@ export const submissionVersionSchema = z.object({
   score: scoreSnapshotSchema,
   submittedPoints: rtsSchema,
   approvedPoints: rtsSchema,
+  approvedSeparatePoints: z.record(z.string(), decimalString).optional(),
   createdAt: isoDateTime,
   createdByRole: z.enum(ROLES),
   reason: z.string(),
@@ -278,7 +323,7 @@ export const emailAttemptSchema = z.object({
   submissionId: z.string().nullable(),
   exportId: z.string().nullable(),
   facultyId: z.string().nullable(),
-  purpose: z.enum(["INITIAL_EXPORT", "FINAL_EXPORT", "RESEND_EXPORT", "STATUS_NOTICE", "ADMIN_NOTICE", "ACCESS_CODE", "POLICY_RECOMPUTED", "POLICY_DRAFT_NOTICE"]),
+  purpose: z.enum(["INITIAL_EXPORT", "FINAL_EXPORT", "RESEND_EXPORT", "STATUS_NOTICE", "ADMIN_NOTICE", "ACCESS_CODE", "POLICY_RECOMPUTED", "POLICY_DRAFT_NOTICE", "RESEARCH_NOTICE"]),
   recipientEmail: z.string(),
   subject: z.string(),
   attemptNumber: z.number().int().positive(),
@@ -346,7 +391,7 @@ export type Payment = z.infer<typeof paymentSchema>;
 // ---------------------------------------------------------------- Sessions & audit
 export const sessionSchema = z.object({
   ...base,
-  role: z.enum(["ADMIN", "FACULTY"]),
+  role: z.enum(["ADMIN", "RESEARCH", "FACULTY"]),
   facultyId: z.string().nullable(),
   accessGeneration: z.number().int().nullable(),
   createdAt: isoDateTime,

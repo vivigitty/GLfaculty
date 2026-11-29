@@ -191,6 +191,18 @@ describe("teaching", () => {
     const c = { ...emptyContent(), teaching: [row({ hours: { pgpm: "5" } }), row({ id: "t2", courseName: "" }), row({ id: "t3", courseName: "", hours: { pgpm: " " } })] };
     expect(withoutBlankTeachingRows(c).teaching.map((r) => r.id)).toEqual(["t1"]);
   });
+  it("blank bulk-added rows do not block submission (Review tab validation)", () => {
+    const blankRow = (id: string) => row({ id, courseName: "" });
+    const c = { ...emptyContent(), teaching: [row({ hours: { pgpm: "5" } }), blankRow("t2"), blankRow("t3"), blankRow("t4"), blankRow("t5")] };
+    expect(validateContent(c, policy, "submit")).toEqual([]);
+  });
+  it("partly filled rows still need a course name and hours; numbering matches the screen", () => {
+    const c = { ...emptyContent(), teaching: [row({ hours: { pgpm: "5" } }), row({ id: "t2", courseName: "" }), row({ id: "t3", courseName: "", courseType: "CORE" })] };
+    const errs = validateContent(c, policy, "submit");
+    expect(errs.map((e) => e.path)).toEqual(["teaching.t3.courseName", "teaching.t3.hours"]);
+    expect(errs[0]?.message).toMatch(/^Course 3:/);
+    expect(withoutBlankTeachingRows(c).teaching.map((r) => r.id)).toEqual(["t1", "t3"]);
+  });
 });
 
 describe("eligibility — days in service ÷ days in the year", () => {

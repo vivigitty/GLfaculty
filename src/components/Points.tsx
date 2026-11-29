@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { RTS } from "@/server/domain/schemas";
 import type { Eligibility } from "@/server/scoring/engine";
 import { fmtINR, fmtPoints } from "@/lib/format";
@@ -59,6 +60,28 @@ export function PointsComparison({ submitted, approved, subElig, apprElig }: { s
             <td className="num strong">{fmtINR(apprElig?.payment)}</td>
             <td />
           </tr>
+          {(subElig?.separatePayments ?? []).map((x, i) => {
+            const ap = apprElig?.separatePayments[i];
+            return (
+              <Fragment key={x.column}>
+                <tr>
+                  <td>{x.label} points <span className="tiny muted">(paid separately, not T)</span></td>
+                  <td className="num">{fmtPoints(x.points)}</td>
+                  <td className="num">{fmtPoints(ap?.points)}</td>
+                  <td className="num">{ap ? diff(Number(x.points), Number(ap.points)) : null}</td>
+                </tr>
+                <tr>
+                  <td>{x.label} payable <span className="tiny muted">(points × {fmtINR(x.ratePerPoint)}, outside the RTS minimum)</span></td>
+                  <td className="num">{fmtINR(x.amount)}</td>
+                  <td className="num">{fmtINR(ap?.amount)}</td>
+                  <td />
+                </tr>
+              </Fragment>
+            );
+          })}
+          {(subElig?.separatePayments.length ?? 0) > 0 && (
+            <tr className="total"><td>Indicative total payable</td><td className="num">{fmtINR(subElig?.totalPayment)}</td><td className="num strong">{fmtINR(apprElig?.totalPayment)}</td><td /></tr>
+          )}
         </tbody>
       </table>
     </div>
@@ -82,6 +105,10 @@ export function SubmittedPoints({ submitted, elig }: { submitted: RTS; elig: Eli
           <tr><td>Minimum required</td><td className="num">{fmtPoints(elig?.minimum)}</td></tr>
           <tr><td>Points payable</td><td className="num">{fmtPoints(elig?.pointsPayable)}</td></tr>
           <tr><td>Indicative points payment</td><td className="num strong">{fmtINR(elig?.payment)}</td></tr>
+          {(elig?.separatePayments ?? []).map((x) => (
+            <tr key={x.column}><td>{x.label} payable <span className="tiny muted">({fmtPoints(x.points)} pts × {fmtINR(x.ratePerPoint)}, outside the RTS minimum)</span></td><td className="num">{fmtINR(x.amount)}</td></tr>
+          ))}
+          {(elig?.separatePayments.length ?? 0) > 0 && <tr className="total"><td>Indicative total payable</td><td className="num strong">{fmtINR(elig?.totalPayment)}</td></tr>}
         </tbody>
       </table>
     </div>

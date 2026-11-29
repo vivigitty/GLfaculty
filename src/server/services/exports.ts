@@ -4,7 +4,7 @@ import type { AcademicYear, ExportFile, Submission } from "../domain/schemas";
 import { newId } from "../store/fileStore";
 import { audit, type Actor } from "../audit";
 import { renderSubmissionPdf } from "../exports/pdf";
-import { eligibilityAndPayment } from "../scoring/engine";
+import { approvedSeparatePayments, eligibilityAndPayment } from "../scoring/engine";
 import { getPolicy } from "../policy/load";
 import { appConfig } from "./config";
 import { nowIso } from "./common";
@@ -33,8 +33,8 @@ export async function generateExport(submissionId: string, kind: ExportFile["kin
     submission: sub,
     ay,
     policy,
-    submittedElig: eligibilityAndPayment(sub.submittedPoints, policy, sub.facultySnapshot, period),
-    approvedElig: eligibilityAndPayment(sub.approvedPoints ?? sub.submittedPoints, policy, sub.facultySnapshot, period),
+    submittedElig: eligibilityAndPayment(sub.submittedPoints, policy, sub.facultySnapshot, period, sub.submittedScore?.teachingInfo.separatePayments),
+    approvedElig: eligibilityAndPayment(sub.approvedPoints ?? sub.submittedPoints, policy, sub.facultySnapshot, period, approvedSeparatePayments(sub.submittedScore, sub.approvedSeparatePoints)),
   });
   const id = newId("exp");
   const storageKey = `files/exports/${id}.pdf`;

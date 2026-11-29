@@ -223,7 +223,7 @@ dialog.modal::backdrop { background: rgba(16, 24, 40, 0.45); }
 /* ---------- Login ---------- */
 .login-wrap { min-height: calc(100vh - 56px); display: grid; place-items: center; padding: 24px; }
 .login-card { width: min(440px, 100%); }
-.seg { display: grid; grid-template-columns: 1fr 1fr; background: #eef1f5; border-radius: 8px; padding: 3px; gap: 3px; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: #eef1f5; border-radius: 8px; padding: 3px; gap: 3px; }
 .seg a { text-align: center; padding: 7px; border-radius: 6px; color: var(--ink-2); font-size: 14px; font-weight: 560; }
 .seg a[aria-current="page"] { background: #fff; color: var(--brand); box-shadow: var(--shadow); }
 .seg a:hover { text-decoration: none; }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Policy, ResearchSection } from "@/server/policy/schema";
 import type { ResearchEntry, ScoreLine, SubmissionContent, TeachingRow } from "@/server/domain/schemas";
@@ -216,7 +216,13 @@ export function SubmissionEditor(p: Props) {
               <dt>Total earned</dt><dd className="num strong">{fmtPoints(total)}</dd>
               <dt>Minimum required</dt><dd className="num">{fmtPoints(e.minimum)}</dd>
               <dt>Points payable</dt><dd className="num strong">{fmtPoints(e.pointsPayable)}</dd>
-              <dt>Indicative payment</dt><dd className="num">{fmtINR(e.payment)}</dd>
+              <dt>Indicative points payment</dt><dd className="num">{fmtINR(e.payment)}</dd>
+              {e.separatePayments.map((x) => (
+                <Fragment key={x.column}>
+                  <dt>{x.label} payable <span className="tiny muted">({fmtPoints(x.points)} pts × {fmtINR(x.ratePerPoint)})</span></dt><dd className="num">{fmtINR(x.amount)}</dd>
+                </Fragment>
+              ))}
+              {e.separatePayments.length > 0 && <><dt>Indicative total payable</dt><dd className="num strong">{fmtINR(e.totalPayment)}</dd></>}
             </dl>
             {preview.score.warnings.length > 0 && (
               <details>
@@ -385,6 +391,9 @@ function TeachingTab({ policy, rows, errors, lines, preview, update }: { policy:
         <div className="point-tile"><div className="k">Hours toward cap / cap</div><div className="v">{fmtPoints(ti.hoursCountedForCap)} / {fmtPoints(ti.capHours)}</div></div>
         <div className="point-tile"><div className="k">Contractual load</div><div className="v">{fmtPoints(ti.contractualLoadHours)} h</div></div>
       </div>
+      {(ti.separatePayments ?? []).map((x) => (
+        <p key={x.column} className="small muted">{x.label} hours earn no T points. They are paid separately: {fmtPoints(x.hours)} h → {fmtPoints(x.points)} {x.label} point(s) × {fmtINR(x.ratePerPoint)} = {fmtINR(x.amount)} (outside the RTS minimum).</p>
+      ))}
       {Number(ti.cldHours) > 0 && ti.cldCompensation !== null && <p className="small muted">CLD is shown separately: {fmtPoints(ti.cldHours)} h → {fmtINR(ti.cldCompensation)} at your designation&apos;s CLD rate (not part of the points payment).</p>}
       {Number(ti.cldHours) > 0 && ti.cldCompensation === null && <p className="small muted">CLD hours are recorded for information; they earn no T points and are excluded from the points payment.</p>}
     </div>

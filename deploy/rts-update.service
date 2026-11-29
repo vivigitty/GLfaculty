@@ -1,0 +1,10 @@
+[Unit]
+Description=RTS - deploy new commits from GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/rts-update
+# Build + seed can take a few minutes on a small VM.
+TimeoutStartSec=20min

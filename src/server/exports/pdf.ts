@@ -154,6 +154,15 @@ export function renderSubmissionPdf(m: PdfModel): Promise<Buffer> {
         ["Minimum required", fmtPoints(m.submittedElig.minimum), fmtPoints(m.approvedElig.minimum), "", ""],
         ["Points payable", fmtPoints(m.submittedElig.pointsPayable), fmtPoints(m.approvedElig.pointsPayable), delta(m.submittedElig.pointsPayable, m.approvedElig.pointsPayable), ""],
         ["Indicative points payment", fmtRs(m.submittedElig.payment), fmtRs(m.approvedElig.payment), "", ""],
+        ...m.submittedElig.separatePayments.flatMap((x, i) => {
+          const ap = m.approvedElig.separatePayments[i] ?? x;
+          const differs = Number(ap.points) !== Number(x.points);
+          return [
+            [`${x.label} points (paid separately, not T)`, fmtPoints(x.points), fmtPoints(ap.points), delta(x.points, ap.points), differs ? nil(s.separateRemarks?.[x.column] ?? "") : ""],
+            [`${x.label} payable (points × ${fmtRs(x.ratePerPoint)}, outside RTS minimum)`, fmtRs(x.amount), fmtRs(ap.amount), "", ""],
+          ];
+        }),
+        ...(m.submittedElig.separatePayments.length ? [["Indicative total payable", fmtRs(m.submittedElig.totalPayment), fmtRs(m.approvedElig.totalPayment), "", ""]] : []),
       ],
       { size: 8, alignRightFrom: 1, alignRightTo: 3 },
     );
@@ -170,6 +179,8 @@ export function renderSubmissionPdf(m: PdfModel): Promise<Buffer> {
         ["Minimum required", fmtPoints(m.submittedElig.minimum)],
         ["Points payable", fmtPoints(m.submittedElig.pointsPayable)],
         ["Indicative points payment", fmtRs(m.submittedElig.payment)],
+        ...m.submittedElig.separatePayments.map((x) => [`${x.label} payable (${fmtPoints(x.points)} pts × ${fmtRs(x.ratePerPoint)}, outside RTS minimum)`, fmtRs(x.amount)]),
+        ...(m.submittedElig.separatePayments.length ? [["Indicative total payable", fmtRs(m.submittedElig.totalPayment)]] : []),
       ],
       { size: 8.5, alignRightFrom: 1 },
     );
@@ -205,6 +216,7 @@ export function renderSubmissionPdf(m: PdfModel): Promise<Buffer> {
       ["Total hours", fmtPoints(score.teachingInfo.totalHours)],
       ["Hours counted for T", fmtPoints(score.teachingInfo.hoursForPoints)],
       ["CLD hours", fmtPoints(score.teachingInfo.cldHours)],
+      ...(score.teachingInfo.separatePayments ?? []).map((x): [string, string] => [`${x.label} hours → ${x.label} points (paid separately, not T)`, `${fmtPoints(x.hours)} h → ${fmtPoints(x.points)} pts`]),
       ["Hours counted towards cap / cap", `${fmtPoints(score.teachingInfo.hoursCountedForCap)} / ${fmtPoints(score.teachingInfo.capHours)}`],
       ["Contractual load (hours)", fmtPoints(score.teachingInfo.contractualLoadHours)],
       ["Teaching points (T, submitted)", fmtPoints(sub.T)],

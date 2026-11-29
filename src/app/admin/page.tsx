@@ -7,6 +7,7 @@ import { emailIssues } from "@/server/services/adminQueries";
 import { Alert, Card, Empty, PageHeader, Stat, StatusBadge } from "@/components/ui";
 import { fmtDate, fmtDateTime, fmtPoints } from "@/lib/format";
 import { totalOf } from "@/server/scoring/engine";
+import { reviewStage } from "@/server/domain/research";
 
 export const metadata = { title: "Admin dashboard" };
 
@@ -24,7 +25,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
     );
   }
   const [subs, faculty, issues] = await Promise.all([listSubmissions({ academicYearId: ay.id }), listFaculty(), emailIssues()]);
-  const count = (s: string) => subs.filter((x) => x.status === s).length;
+  const count = (s: string) => subs.filter((x) => reviewStage(x) === s).length;
   const active = faculty.filter((f) => f.active);
   // A faculty member whose only record was rejected has not (re)started yet.
   const notStarted = active.filter((f) => !subs.some((s) => s.facultyId === f.id && s.status !== "REJECTED")).length;
@@ -57,6 +58,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
       )}
       <div className="grid-4">
         <Stat label="Awaiting review" value={count("SUBMITTED")} href={q("SUBMITTED")} sub="Submitted, not yet opened" />
+        <Stat label="Pending research verification" value={count("PENDING_RESEARCH")} href={q("PENDING_RESEARCH")} sub="Research lines with the Research team" />
         <Stat label="Under review" value={count("UNDER_REVIEW")} href={q("UNDER_REVIEW")} />
         <Stat label="Needs clarification" value={count("NEEDS_CLARIFICATION")} href={q("NEEDS_CLARIFICATION")} sub="Waiting on faculty" />
         <Stat label="Approved" value={count("APPROVED")} href={q("APPROVED")} sub={count("REJECTED") ? `${count("REJECTED")} rejected` : undefined} />
@@ -76,7 +78,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
                 {queue.map((s) => (
                   <tr key={s.id}>
                     <td className="strong">{s.facultySnapshot?.displayName}</td>
-                    <td><StatusBadge status={s.status} /></td>
+                    <td><StatusBadge status={reviewStage(s)} /></td>
                     <td className="num">{s.submittedPoints ? fmtPoints(totalOf(s.submittedPoints)) : "—"}</td>
                     <td>{s.submittedScore?.warnings.length ? <span className="badge badge-warn">{s.submittedScore.warnings.length}</span> : <span className="muted">—</span>}</td>
                     <td className="small muted">{fmtDateTime(s.submittedAt)}</td>

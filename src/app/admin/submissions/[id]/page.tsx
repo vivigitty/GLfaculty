@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/server/auth/session";
 import { C, db } from "@/server/db";
@@ -6,12 +7,13 @@ import { unverifiedLines, versionsOf, viewOf } from "@/server/services/submissio
 import { attemptsFor } from "@/server/services/email";
 import { exportsFor } from "@/server/services/exports";
 import { designationLabel, researchStatusLabel } from "@/lib/policyView";
-import { fmtDate, fmtDateTime, fmtINR } from "@/lib/format";
+import { fmtDate, fmtDateTime, fmtINR, fmtPoints } from "@/lib/format";
 import { Alert, Card, PageHeader, StatusBadge } from "@/components/ui";
 import { PaymentExplanation, PointsComparison } from "@/components/Points";
 import { SubmissionDetail } from "@/components/SubmissionDetail";
 import { lineDetails } from "@/lib/lineDetails";
-import { CategoryAdjust, DecisionPanel, ExportButtons, RecomputeNow, ScoreLinesTable } from "./ReviewControls";
+import { CategoryAdjust, DecisionPanel, ExportButtons, RecomputeNow, ReturnToResearch, ScoreLinesTable, SeparateAdjust } from "./ReviewControls";
+import { researchPending, reviewStage } from "@/server/domain/research";
 
 export const metadata = { title: "Review submission" };
 
@@ -33,6 +35,8 @@ export default async function AdminReview({ params }: { params: Promise<{ id: st
   const f = sub.facultySnapshot;
   const editable = sub.status === "SUBMITTED" || sub.status === "UNDER_REVIEW";
   const score = sub.submittedScore;
+  const rr = sub.researchReview ?? null;
+  const rPending = researchPending(sub);
 
   return (
     <div className="stack">
@@ -41,7 +45,7 @@ export default async function AdminReview({ params }: { params: Promise<{ id: st
         crumbs={[{ href: "/admin/submissions", label: "Submissions" }]}
         subtitle={
           <>
-            <StatusBadge status={sub.status} /> {ay.label} · version {sub.currentVersion} · policy {sub.policyVersion} · <span className="mono">{sub.id}</span>
+            <StatusBadge status={reviewStage(sub)} /> {ay.label} · version {sub.currentVersion} · policy {sub.policyVersion} · <span className="mono">{sub.id}</span>
           </>
         }
       />
@@ -55,13 +59,44 @@ export default async function AdminReview({ params }: { params: Promise<{ id: st
           <RecomputeNow submissionId={sub.id} from={sub.policyVersion} to={ay.policyVersion} />
         </Alert>
       )}
+      {rPending && editable && (
+        <Alert tone="warn" title="Pending research verification">
+          The Research lines are with the Research team. You can verify Teaching and Service now; Research lines, approved R and Approve &amp; lock open up once the Research team sends its verification.
+          {rr?.returnedReason && <div className="small" style={{ marginTop: 4 }}>Sent back to the Research team: {rr.returnedReason}</div>}
+        </Alert>
+      )}
+      {rr?.status === "COMPLETED" && (
+        <Alert tone="ok" title={`Research verified ${fmtDateTime(rr.completedAt)}`}>
+          <div className="small">
+            Recommended R <strong>{fmtPoints(rr.recommendedR)}</strong> (submitted {fmtPoints(sub.submittedPoints.R)}) — applied as the starting approved R. The Research team&apos;s line recommendations are shown on each Research line; verify them as usual.
+            {rr.remark && <div><strong>Remark:</strong> {rr.remark}</div>}
+            {rr.note && <div><strong>Note to Admin:</strong> {rr.note}</div>}
+          </div>
+          {editable && <div style={{ marginTop: 8 }}><ReturnToResearch submissionId={sub.id} rev={sub._rev} /></div>}
+        </Alert>
+      )}
       {sub.locked && <Alert tone="info">This submission is locked. Use “Reopen for amendment” to make further changes (audited).</Alert>}
 
       <div className="layout-side">
         <div className="stack">
           <Card title="Submitted vs approved points" subtitle="Approved values start equal to submitted values. Adjust each category independently; every change needs a reason.">
             <div className="stack">
-              <CategoryAdjust submissionId={sub.id} rev={sub._rev} submitted={sub.submittedPoints} approved={sub.approvedPoints} remarks={sub.categoryRemarks ?? {}} editable={editable} />
+              <CategoryAdjust submissionId={sub.id} rev={sub._rev} submitted={sub.submittedPoints} approved={sub.approvedPoints} remarks={sub.categoryRemarks ?? {}} editable={editable} locked={rPending ? ["R"] : []} />
+              {(score.teachingInfo.separatePayments ?? []).length > 0 && (
+                <SeparateAdjust
+                  submissionId={sub.id}
+                  rev={sub._rev}
+                  editable={editable}
+                  items={(score.teachingInfo.separatePayments ?? []).map((x) => ({
+                    column: x.column,
+                    label: x.label,
+                    submittedPoints: x.points,
+                    approvedPoints: sub.approvedSeparatePoints?.[x.column] ?? x.points,
+                    ratePerPoint: x.ratePerPoint,
+                    remark: sub.separateRemarks?.[x.column] ?? "",
+                  }))}
+                />
+              )}
               <PointsComparison submitted={sub.submittedPoints} approved={sub.approvedPoints} subElig={view.submitted} apprElig={view.approved} />
               {view.approved && <PaymentExplanation elig={view.approved} />}
             </div>
@@ -72,7 +107,13 @@ export default async function AdminReview({ params }: { params: Promise<{ id: st
               submissionId={sub.id}
               rev={sub._rev}
               editable={editable}
-              rows={score.lines.map((l) => ({ line: l, review: sub.lineReviews[l.lineId], detail: lineDetails(l, sub.content, policy, score) }))}
+              rows={score.lines.map((l) => ({
+                line: l,
+                review: sub.lineReviews[l.lineId],
+                detail: lineDetails(l, sub.content, policy, score),
+                locked: rPending && l.category === "R",
+                research: l.category === "R" ? rr?.lineReviews[l.lineId] : undefined,
+              }))}
             />
           </Card>
 
@@ -81,7 +122,7 @@ export default async function AdminReview({ params }: { params: Promise<{ id: st
 
         <aside className="stack sticky">
           <Card title="Decision">
-            <DecisionPanel submissionId={sub.id} rev={sub._rev} status={sub.status} unverified={unverifiedLines(sub).length} />
+            <DecisionPanel submissionId={sub.id} rev={sub._rev} status={sub.status} unverified={unverifiedLines(sub).length} researchPending={rPending} />
           </Card>
           <Card title="Faculty">
             <dl className="kv small">
@@ -92,6 +133,7 @@ export default async function AdminReview({ params }: { params: Promise<{ id: st
               <dt>Email (master)</dt><dd>{faculty?.email ?? f.email}</dd>
               <dt>Submitted</dt><dd>{fmtDateTime(sub.submittedAt)}</dd>
               {score.teachingInfo.cldCompensation !== null && Number(score.teachingInfo.cldHours) > 0 && (<><dt>CLD (separate)</dt><dd>{fmtINR(score.teachingInfo.cldCompensation)}</dd></>)}
+              {(score.teachingInfo.separatePayments ?? []).map((x) => (<Fragment key={x.column}><dt>{x.label} (paid separately)</dt><dd>submitted {fmtPoints(x.points)} pts · approved {fmtPoints(sub.approvedSeparatePoints?.[x.column] ?? x.points)} pts × {fmtINR(x.ratePerPoint)}</dd></Fragment>))}
             </dl>
           </Card>
           <Card title="PDF & email">

@@ -184,16 +184,20 @@ export function scoreSubmission(input: {
   let cldHours = ZERO;
   let pointHours = ZERO;
   let capHours = ZERO;
+  // Rate-paid columns (e.g. FPM): no T points; their would-be points are paid at a rupee rate.
+  const ratePaid = new Map(policy.teaching.ratePaidColumns.map((rc) => [rc.column, { rc, hours: ZERO, points: ZERO }]));
   const pendingCols = new Map<string, string>();
   for (const row of content.teaching) {
     let rowTotal = ZERO;
     let rowPointHours = ZERO;
+    const rowRatePaid = new Map<string, Decimal>();
     for (const col of policy.teaching.columns) {
       const h = dec(row.hours[col.key]) ?? ZERO;
       rowTotal = rowTotal.add(h);
       if (!conv.excludedColumns.includes(col.key)) rowPointHours = rowPointHours.add(h);
       if (!policy.teaching.capExcludedColumns.includes(col.key)) capHours = capHours.add(h);
       if (col.key === "cld") cldHours = cldHours.add(h);
+      if (ratePaid.has(col.key) && h.gt(0)) rowRatePaid.set(col.key, h);
       if (h.gt(0) && col.signoff === "PENDING") pendingCols.set(col.key, col.note ?? `${col.label}: treatment awaits owner sign-off.`);
     }
     totalHours = totalHours.add(rowTotal);
@@ -219,6 +223,16 @@ export function scoreSubmission(input: {
         if (!rate.eq(perHour)) rowReview = true; // enhanced rate: Admin verifies section size / evaluation
       }
     }
+    const separateNotes: string[] = [];
+    for (const [key, h] of rowRatePaid) {
+      const acc = ratePaid.get(key)!;
+      const pts = h.mul(rate);
+      acc.hours = acc.hours.add(h);
+      acc.points = acc.points.add(pts);
+      const label = policy.teaching.columns.find((c) => c.key === key)?.label ?? key;
+      separateNotes.push(` ${label}: ${s(h)} h × ${s(rate)} = ${s(pts)} ${label} point(s) × ₹${acc.rc.ratePerPoint} paid separately (not T points).`);
+      if (acc.rc.signoff === "PENDING") rowReview = true;
+    }
     lines.push(
       line({
         lineId: `T:${row.id}`,
@@ -231,10 +245,17 @@ export function scoreSubmission(input: {
         pts: rowPointHours.mul(rate),
         compensationEligible: rowPointHours.gt(0),
         reviewRequired: rowReview,
-        explanation: `${s(rowTotal)} h total; ${s(rowPointHours)} h counted${excluded.length ? ` (excl. ${excluded.join(", ")})` : ""} × ${s(rate)} point/h.${rateNote}`,
+        explanation: `${s(rowTotal)} h total; ${s(rowPointHours)} h counted${excluded.length ? ` (excl. ${excluded.join(", ")})` : ""} × ${s(rate)} point/h.${rateNote}${separateNotes.join("")}`,
       }),
     );
   }
+  const separatePayments = [...ratePaid.values()]
+    .filter((x) => x.hours.gt(0))
+    .map(({ rc, hours, points }) => {
+      const label = policy.teaching.columns.find((c) => c.key === rc.column)?.label ?? rc.column;
+      if (rc.signoff === "PENDING") warnings.push({ code: "RATE_PAID_PENDING", message: rc.note ?? `${label}: rate per point awaits owner sign-off.`, lineId: null });
+      return { column: rc.column, label, hours: s(hours), points: s(points), ratePerPoint: new Decimal(rc.ratePerPoint).toFixed(), amount: s(points.mul(rc.ratePerPoint)) };
+    });
   for (const [col, note] of pendingCols) warnings.push({ code: "TEACHING_COLUMN_PENDING", message: note, lineId: `T:${col}` });
   if (content.teaching.length > 0 && conv.signoff === "PENDING") {
     warnings.push({ code: "TEACHING_CONVERSION_PENDING", message: conv.note ?? "Teaching hours → points conversion pending sign-off.", lineId: null });
@@ -327,9 +348,29 @@ export function scoreSubmission(input: {
       hoursCountedForCap: s(capHours),
       contractualLoadHours: s(load),
       cldCompensation: cldRate ? s(cldHours.mul(cldRate)) : null,
+      separatePayments,
     },
     warnings,
   };
+}
+
+// ------------------------------------------------------------------ Rate-paid teaching (e.g. FPM)
+type SeparatePayments = NonNullable<ScoreSnapshot["teachingInfo"]["separatePayments"]>;
+
+/** Submitted points per rate-paid column, as the initial approved values. */
+export function submittedSeparatePoints(score: Pick<ScoreSnapshot, "teachingInfo"> | null | undefined): Record<string, string> {
+  return Object.fromEntries((score?.teachingInfo.separatePayments ?? []).map((x) => [x.column, x.points]));
+}
+
+/**
+ * Rate-paid teaching with the Admin-approved points applied: amount = approved points × the
+ * snapshot's rate per point. Columns without an approved value keep the submitted points.
+ */
+export function approvedSeparatePayments(score: Pick<ScoreSnapshot, "teachingInfo"> | null | undefined, approved: Record<string, string> | undefined): SeparatePayments {
+  return (score?.teachingInfo.separatePayments ?? []).map((x) => {
+    const pts = new Decimal(approved?.[x.column] ?? x.points);
+    return { ...x, points: pts.toFixed(), amount: pts.mul(x.ratePerPoint).toFixed() };
+  });
 }
 
 // ------------------------------------------------------------------ Eligibility & payment
@@ -344,7 +385,13 @@ export type Eligibility = {
   researchBandPoints: string;
   designationBandPoints: string;
   paymentExact: string | null;
+  /** RTS points payment (progressive formula), rounded. */
   payment: string | null;
+  /** Teaching paid at a rate outside the points formula (e.g. FPM), each rounded like the payment. */
+  separatePayments: { column: string; label: string; points: string; ratePerPoint: string; amount: string }[];
+  separateTotal: string;
+  /** payment + separateTotal; null when the points payment cannot be estimated. */
+  totalPayment: string | null;
   explanation: string[];
   warnings: string[];
 };
@@ -392,6 +439,7 @@ export function eligibilityAndPayment(
   policy: Policy,
   faculty: Pick<FacultySnapshot, "facultyCategory" | "dateOfJoining" | "designationKey"> & { dateOfExit?: string | null },
   period: Period,
+  separate: ScoreSnapshot["teachingInfo"]["separatePayments"] = [],
 ): Eligibility {
   const R = new Decimal(points.R);
   const earned = R.add(points.T).add(points.S);
@@ -421,14 +469,16 @@ export function eligibilityAndPayment(
     );
   }
   const mode = policy.parameters.paymentRounding;
-  const rounded = exact
-    ? mode === "NEAREST_RUPEE"
-      ? exact.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
-      : mode === "CEIL_RUPEE"
-        ? exact.toDecimalPlaces(0, Decimal.ROUND_CEIL)
-        : exact
-    : null;
+  const round = (x: Decimal) =>
+    mode === "NEAREST_RUPEE" ? x.toDecimalPlaces(0, Decimal.ROUND_HALF_UP) : mode === "CEIL_RUPEE" ? x.toDecimalPlaces(0, Decimal.ROUND_CEIL) : x;
+  const rounded = exact ? round(exact) : null;
   if (exact && mode === "CEIL_RUPEE" && !rounded?.eq(exact)) explanation.push(`Rounded up to the next rupee: ₹${rounded?.toFixed()}.`);
+  const sep = (separate ?? []).map((x) => ({ column: x.column, label: x.label, points: x.points, ratePerPoint: x.ratePerPoint, amount: round(new Decimal(x.amount)).toFixed() }));
+  const sepTotal = sep.reduce((a, x) => a.add(x.amount), ZERO);
+  for (const x of sep) {
+    explanation.push(`${x.label} (paid separately, outside the RTS minimum): ${x.points} ${x.label} point(s) × ₹${x.ratePerPoint} = ₹${x.amount}.`);
+  }
+  if (sep.length && rounded) explanation.push(`Total payable = points payment ₹${rounded.toFixed()} + ₹${sepTotal.toFixed()} = ₹${rounded.add(sepTotal).toFixed()}.`);
   return {
     earned: earned.toFixed(),
     baseMinimum: base.toFixed(),
@@ -441,6 +491,9 @@ export function eligibilityAndPayment(
     designationBandPoints: designationBand.toFixed(),
     paymentExact: exact ? exact.toFixed() : null,
     payment: rounded ? rounded.toFixed() : null,
+    separatePayments: sep,
+    separateTotal: sepTotal.toFixed(),
+    totalPayment: rounded ? rounded.add(sepTotal).toFixed() : null,
     explanation,
     warnings,
   };
