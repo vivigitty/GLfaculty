@@ -13,6 +13,17 @@ import type { AcademicYear, AuditEvent, Submission } from "@/server/domain/schem
 
 let dir: string;
 const ADMIN = { role: "ADMIN" as const, ref: "admin" };
+const RESEARCH = { role: "RESEARCH" as const, ref: "research" };
+
+/** Research team accepts every Research line as submitted and sends the verification to the Admin. */
+async function researchSignOff(submissionId: string): Promise<Submission> {
+  const { db, C } = await import("@/server/db");
+  const research = await import("@/server/services/research");
+  let s = await db().require<Submission>(C.submissions, submissionId);
+  const ids = s.submittedScore!.lines.filter((l) => l.category === "R").map((l) => l.lineId);
+  s = await research.researchBulkSetLineStatus(s.id, s._rev, ids, "VERIFIED", RESEARCH);
+  return research.completeResearchReview(s.id, s._rev, "", RESEARCH);
+}
 
 beforeAll(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "rts-wf-"));
@@ -60,7 +71,7 @@ const sampleContent = () => ({
     { id: "r1", sectionKey: "CASE", values: <Vals>{ title: "A case", caseType: "INTERNATIONAL", repository: "The Case Centre", publicationDate: null, referenceNumber: null } },
     { id: "r2", sectionKey: "GRANT", values: <Vals>{ title: "Grant", grantType: "EXTERNAL_RESEARCH", sponsor: "DST", totalAmount: "600000", participatingFaculty: "3", sanctionDate: null, reference: null } },
   ],
-  // Policy 2025-26.v2: 10 empirical-study groups × 0.3 = 3, Area Chair = 10 → S 13.
+  // Policy 2025-26.vUAT (same service values as v2): 10 empirical-study groups × 0.3 = 3, Area Chair = 10 → S 13.
   service: { roles: { EMPIRICAL_GUIDANCE: { quantity: "10", description: "Capstone groups" }, AREA_CHAIR: { quantity: "1", description: "" } }, disclosures: { GL_STAFF_PHD_GUIDANCE: "2" } },
   facultyNotes: "",
 });
@@ -143,9 +154,15 @@ describe("submission lifecycle", () => {
     // Faculty can no longer edit.
     await expect(subs.saveDraft(faculty, sub.id, sub._rev, sampleContent(), actor)).rejects.toThrow(/no longer be edited/);
 
+    // Research lines wait for the Research team; the Admin cannot touch R until it has verified them.
+    expect(sub.researchReview?.status).toBe("PENDING");
+    await expect(subs.adjustApprovedCategory(sub.id, sub._rev, "R", "30", "Case repository not verified", ADMIN)).rejects.toThrow(/Research team/);
+    const rs = await researchSignOff(sub.id);
+    expect(rs.researchReview?.status).toBe("COMPLETED");
+
     // Admin adjusts approved R only; reason mandatory.
-    await expect(subs.adjustApprovedCategory(sub.id, sub._rev, "R", "30", "", ADMIN)).rejects.toThrow(/reason/i);
-    const adj = await subs.adjustApprovedCategory(sub.id, sub._rev, "R", "30", "Case repository not verified", ADMIN);
+    await expect(subs.adjustApprovedCategory(sub.id, rs._rev, "R", "30", "", ADMIN)).rejects.toThrow(/reason/i);
+    const adj = await subs.adjustApprovedCategory(sub.id, rs._rev, "R", "30", "Case repository not verified", ADMIN);
     expect(adj.approvedPoints).toEqual({ R: "30", T: "100", S: "13" });
     expect(adj.submittedPoints).toEqual({ R: "35", T: "100", S: "13" });
     expect(adj.status).toBe("UNDER_REVIEW");
@@ -330,7 +347,7 @@ describe("Admin policy editor", () => {
 
     // The seeded year uses the newest installed policy.
     const ay25 = await db().require<AcademicYear>(C.academicYears, "AY2025-26");
-    expect(ay25.policyVersion).toBe("2025-26.v2");
+    expect(ay25.policyVersion).toBe("2025-26.vUAT");
 
     // Next year, open now, starts on v2; a faculty member opens a draft.
     await years.saveYear({ id: "AY2026-27", label: "AY 2026-27", startDate: "2026-04-01", endDate: "2027-03-31", submissionOpenAt: "2020-01-01", submissionCloseAt: "2099-12-31", status: "OPEN", policyVersion: "2025-26.v2", historicalOnly: false }, null, "", ADMIN);
@@ -377,8 +394,8 @@ describe("Admin policy editor", () => {
     const { getPolicy } = await import("@/server/policy/load");
     type PolicyRecord = import("@/server/domain/schemas").PolicyRecord;
 
-    // 2025-26.v2 has submitted/approved records from earlier tests: new version only.
-    expect((await policies.policyUsage("2025-26.v2")).inUse).toBe(true);
+    // 2025-26.vUAT (the seeded year's policy) has submitted/approved records from earlier tests: new version only.
+    expect((await policies.policyUsage("2025-26.vUAT")).inUse).toBe(true);
     // 2026-27.v1 (created above) only has a draft under it.
     expect(await policies.policyUsage("2026-27.v1")).toEqual({ inUse: false, reasons: [] });
 
@@ -587,5 +604,58 @@ describe("sessions", () => {
     const renewed = await auth.extendSessionIfDue(res.session, late);
     expect(Date.parse(renewed!.expiresAt)).toBe(late + ttl);
     expect((await db().require<{ id: string; _rev: number; expiresAt: string }>(C.sessions, res.session.id)).expiresAt).toBe(renewed!.expiresAt);
+  });
+});
+
+describe("FPM teaching paid at a rate (policy vUAT)", () => {
+  it("FPM points are approved separately from T, audited, required to carry a remark, and drive the payable", async () => {
+    const { db, C, subs, pay } = await mods();
+    const { faculty } = await newFaculty("fpm@example.edu");
+    const actor = { role: "FACULTY" as const, ref: faculty.id };
+    const draft = await subs.startSubmission(faculty, "AY2025-26", actor);
+    expect(draft.policyVersion).toBe("2025-26.vUAT");
+    const content = { ...sampleContent(), research: [], teaching: [{ id: "c1", courseName: "Doctoral seminar", courseType: "CORE", sections: "1", students: "8", feedback: "", hours: { pgpm: "210", fpm: "6" }, notes: "" }] };
+    const saved = await subs.saveDraft(faculty, draft.id, draft._rev, content, actor);
+    expect(saved.preview.score.totals.T).toBe("210");
+    // FPM hours do not count towards the teaching cap in vUAT.
+    expect(saved.preview.score.teachingInfo.hoursCountedForCap).toBe("210");
+    const sub = await subs.submit(faculty, draft.id, saved.rev, content, { declarationAccepted: true }, actor);
+    expect(sub.approvedSeparatePoints).toEqual({ fpm: "6" });
+
+    // Admin approves 4 FPM points instead of 6; T and submitted values are untouched.
+    await expect(subs.adjustApprovedSeparate(sub.id, sub._rev, "fpm", "4", "", ADMIN)).rejects.toThrow(/reason/);
+    await expect(subs.adjustApprovedSeparate(sub.id, sub._rev, "cld", "4", "Checking CLD hours", ADMIN)).rejects.toThrow(/no CLD teaching/);
+    const adj = await subs.adjustApprovedSeparate(sub.id, sub._rev, "fpm", "4", "Two FPM sessions not on the timetable", ADMIN);
+    expect(adj.approvedSeparatePoints).toEqual({ fpm: "4" });
+    expect(adj.approvedPoints).toEqual(sub.approvedPoints);
+    expect(adj.submittedScore?.teachingInfo.separatePayments?.[0]?.points).toBe("6");
+    const ev = (await db().list<AuditEvent>(C.audit, (e) => e.entityId === sub.id && e.action === "APPROVED_SEPARATE_ADJUSTED"))[0];
+    expect([ev?.before, ev?.after, ev?.reason]).toEqual([{ column: "fpm", label: "FPM", value: "6" }, { column: "fpm", label: "FPM", value: "4", ratePerPoint: "10000" }, "Two FPM sessions not on the timetable"]);
+
+    const view = await subs.viewOf(adj);
+    expect(view.submitted?.separateTotal).toBe("60000");
+    expect(view.approved?.separateTotal).toBe("40000");
+    // P = 210 + 13 − 200 = 23 at ₹6,000 (R = 0) = ₹1,38,000, + FPM ₹40,000.
+    expect(view.approved?.totalPayment).toBe("178000");
+
+    const v = await subs.bulkSetLineStatus(adj.id, adj._rev, adj.submittedScore!.lines.map((l) => l.lineId), "VERIFIED", ADMIN);
+    const approved = await subs.approve(v.id, v._rev, "ok", ADMIN);
+    expect([approved.status, approved.approvedSeparatePoints]).toEqual(["APPROVED", { fpm: "4" }]);
+    const ver = (await subs.versionsOf(sub.id)).find((x) => x.kind === "APPROVED_SNAPSHOT");
+    expect(ver?.approvedSeparatePoints).toEqual({ fpm: "4" });
+
+    const sheet = await pay.consolidated("AY2025-26", "STANDARD");
+    const row = sheet.rows.find((r) => r.faculty.id === faculty.id);
+    expect([sheet.separateLabel, row?.separatePoints, row?.separatePayable, row?.totalExpected]).toEqual(["FPM", "4", "40000", "178000"]);
+    expect(pay.consolidatedCsv(sheet)).toContain("FPM payable (calculated)");
+  });
+
+  it("approval requires a remark when approved FPM differs from submitted", async () => {
+    const { separateMissingRemarks } = await import("@/server/services/submissions");
+    const score = { teachingInfo: { totalHours: "6", cldHours: "0", hoursForPoints: "0", capHours: "225", hoursCountedForCap: "0", contractualLoadHours: "120", cldCompensation: null, separatePayments: [{ column: "fpm", label: "FPM", hours: "6", points: "6", ratePerPoint: "10000", amount: "60000" }] } };
+    const base = { submittedScore: score as unknown as Submission["submittedScore"] };
+    expect(separateMissingRemarks({ ...base, approvedSeparatePoints: { fpm: "4" }, separateRemarks: {} })).toEqual(["FPM"]);
+    expect(separateMissingRemarks({ ...base, approvedSeparatePoints: { fpm: "4" }, separateRemarks: { fpm: "why" } })).toEqual([]);
+    expect(separateMissingRemarks({ ...base, approvedSeparatePoints: { fpm: "6" } })).toEqual([]);
   });
 });

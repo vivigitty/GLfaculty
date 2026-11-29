@@ -12,6 +12,7 @@ Replace `SERVER_IP` with the server's address (or its DNS name if IT assigns one
 | Backups | `/var/backups/rts` (copy off the server regularly) |
 | Service | `systemctl status rts`, logs `journalctl -u rts -f` |
 | Web | nginx :443 → `127.0.0.1:3000`; :80 redirects to HTTPS |
+| Auto-update | `rts-update.timer` runs `/usr/local/sbin/rts-update` every 5 min (§11); logs `journalctl -u rts-update` |
 
 ## 0. Connect
 VPN → `ssh ubuntuadmin@SERVER_IP` (PuTTY: Host = SERVER_IP, port 22). If `sudo` is refused, use `su -`
@@ -36,7 +37,7 @@ sudo chmod 750 /var/lib/rts /var/lib/rts/data
 ```
 
 ## 3. Get the code
-**Option A — read-only deploy key (recommended; makes updates a `git pull`):**
+**Option A — read-only deploy key (recommended; required for automatic updates, §11):**
 ```bash
 sudo -u rts ssh-keygen -t ed25519 -N "" -f /opt/rts/.ssh/id_ed25519 -C "rts-uat-server"
 sudo -u rts cat /opt/rts/.ssh/id_ed25519.pub
@@ -65,6 +66,9 @@ cd /opt/rts/app && sudo -u rts npm ci
 ```bash
 cd /opt/rts/app && sudo -u rts npm run hash-password -- "a-long-admin-password"
 ```
+```bash
+cd /opt/rts/app && sudo -u rts npm run hash-password -- "a-long-research-team-password" research
+```
 Create the file:
 ```bash
 sudo -u rts nano /opt/rts/app/.env.local
@@ -74,12 +78,15 @@ DATA_DIR=/var/lib/rts/data
 ALLOW_EPHEMERAL_DATA_DIR=false
 ADMIN_LOGIN_USERNAME=admin
 ADMIN_LOGIN_PASSWORD_HASH=<paste the whole value printed by hash-password, including the \$ signs>
+RESEARCH_LOGIN_USERNAME=research
+RESEARCH_LOGIN_PASSWORD_HASH=<the second hash-password value>
 SESSION_SECRET=<paste the openssl output>
 SESSION_TTL_MINUTES=120
 APP_BASE_URL=https://SERVER_IP
 EMAIL_PROVIDER=smtp
 EMAIL_FROM="RTS Office <rts-office@your-college.edu>"
 ADMIN_NOTIFY_EMAIL=rts-office@your-college.edu
+RESEARCH_NOTIFY_EMAIL=<optional: Research team address>
 SMTP_HOST=<college SMTP host, or smtp.gmail.com>
 SMTP_PORT=587
 SMTP_USER=<SMTP user>
@@ -193,21 +200,144 @@ UAT ends (`npm run restore -- <backup folder>`, with the service stopped).
 4. In another browser (or private window), sign in as that faculty member, fill and submit a record → initial PDF email.
 5. As Admin: Start review → Select all → Mark verified → Approve & lock → final PDF email.
 
-## Updating to a new version
+## 11. Automatic updates from GitHub (one-time setup)
+The server checks GitHub every 5 minutes. When `main` has new commits it:
+
+1. takes a backup,
+2. pulls the new code,
+3. runs `npm ci` (only when `package-lock.json` changed),
+4. builds the app,
+5. runs the seed, which only installs new policy versions,
+6. restarts the service,
+7. checks `/api/health`.
+
+If any step fails, it rolls back to the previous commit and keeps that commit running. It doesn't retry
+the failed commit; it waits for the next push. The service is stopped during the build, so each deploy
+means 1–3 minutes of downtime.
+
+Prerequisite: the code was cloned with git (§3 Option A). If you used the ZIP (Option B), switch once:
+```bash
+sudo systemctl stop rts
+sudo mv /opt/rts/app /opt/rts/app-zip
+sudo -u rts git clone git@github.com:vivigitty/GLfaculty.git /opt/rts/app
+sudo cp /opt/rts/app-zip/.env.local /opt/rts/app/.env.local && sudo chown rts:rts /opt/rts/app/.env.local && sudo chmod 600 /opt/rts/app/.env.local
+cd /opt/rts/app && sudo -u rts npm ci && sudo -u rts npm run build
+sudo systemctl start rts
+```
+Data lives in `/var/lib/rts/data`, so nothing in the old folder is needed after this. Delete
+`/opt/rts/app-zip` once the app works.
+
+Install the updater. The script is installed as a **copy** owned by root, so a push to GitHub never
+changes the code that runs as root:
+```bash
+sudo install -m 755 -o root -g root /opt/rts/app/deploy/rts-update.sh /usr/local/sbin/rts-update
+sudo install -m 644 /opt/rts/app/deploy/rts-update.service /opt/rts/app/deploy/rts-update.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now rts-update.timer
+```
+Check it:
+```bash
+systemctl list-timers rts-update.timer
+```
+```bash
+sudo systemctl start rts-update && journalctl -u rts-update -n 50 --no-pager
+```
+The first run says nothing when the server is already up to date.
+
+Repeat the two `install` lines (then `daemon-reload`) only when a release changes a file in `deploy/`.
+
+Pause automatic deploys, for example during a UAT session:
+```bash
+sudo systemctl stop rts-update.timer
+```
+Resume with `sudo systemctl start rts-update.timer`.
+
+## 12. Releasing a change
+On the development laptop:
+1. Run the checks: `npm run typecheck` and `npm test`. Both must pass.
+2. Commit and push to `main` (directly, or merge a pull request on GitHub).
+
+Within about 5 minutes the server deploys the change. Follow it with:
+```bash
+journalctl -u rts-update -f
+```
+Success ends with `OK: running <commit>`. On failure the log shows the failing step and
+`rolled back; running <previous commit>`. Fix the problem, push again, and it is picked up.
+
+To deploy right away instead of waiting for the timer:
+```bash
+sudo systemctl start rts-update
+```
+To rebuild and restart even with no new commit:
+```bash
+sudo /usr/local/sbin/rts-update --force
+```
+
+Then do any release-specific steps (§13) as Admin in the browser.
+
+**Manual update** (if the timer isn't installed):
 ```bash
 cd /opt/rts/app
 sudo -u rts npm run backup -- /var/backups/rts
-sudo -u rts git pull
+sudo -u rts git pull --ff-only
 sudo -u rts npm ci
 sudo -u rts npm run build
+sudo -u rts NODE_ENV=production npm run seed
 sudo systemctl restart rts
+curl -s http://127.0.0.1:3000/api/health
 ```
+
+## 13. Release notes and post-deploy steps
+### Release 2026-11-29 — FPM paid at a rate; blank teaching rows
+**Changes**
+1. **FPM teaching earns no T points.** FPM points (FPM hours × the course's points per hour) are paid
+   separately at ₹10,000 per FPM point. This is outside the RTS minimum and the progressive formula.
+   It is new policy version `2025-26.vUAT`; the rate is editable in Admin → Policy. It is named
+   `vUAT` rather than `v3` so it can't clash with a `2025-26.v3` already created in UAT through
+   Admin → Policy.
+2. **Admin can adjust approved FPM points** separately from R/T/S on the review page. A remark is
+   required, the change is audited, and the remark is printed on the final PDF. FPM hours no longer
+   count towards the teaching cap; this is an Admin → Policy toggle.
+3. **Blank teaching rows** added with "Add 5 / 10 … rows" no longer block submission.
+
+**Before pushing.** This release also contains the Research team login. If UAT's `.env.local` has no
+`RESEARCH_LOGIN_PASSWORD_HASH` yet, add it first (§4), or the new version won't start and the
+updater rolls back:
+```bash
+cd /opt/rts/app && sudo -u rts npm run hash-password -- "a-long-research-team-password" research
+```
+```bash
+sudo -u rts nano /opt/rts/app/.env.local
+```
+Add `RESEARCH_LOGIN_USERNAME=research`, `RESEARCH_LOGIN_PASSWORD_HASH=<value>` and optionally
+`RESEARCH_NOTIFY_EMAIL=`.
+
+**After the deploy (Admin, in the browser)**
+1. Admin → Policy: check that `2025-26.vUAT` is listed. The deploy log shows `+ policy 2025-26.vUAT installed`.
+   Its seed file already excludes FPM from the teaching cap, so there's nothing to toggle.
+2. Assign `2025-26.vUAT` to AY 2025-26 (Admin → Academic years / Policy).
+   - Drafts move to vUAT automatically.
+   - Submitted, under-review and approved records keep the scores of their current version. They are listed under
+     Admin → Policy changes and move only when you recompute them. Recomputing **reopens approved
+     records and emails each faculty member** their old vs new points, through the real SMTP on UAT.
+     Recompute only the test records you want moved.
+3. Smoke test:
+   - As faculty: add 5 rows, fill one, and enter some FPM hours. Review should show no errors for the
+     blank rows. T should exclude FPM, the FPM payable should show separately, and the cap total
+     should leave out FPM. Then submit.
+   - As Admin: adjust approved FPM (remark required), verify all lines, then Approve & lock. Check the
+     final PDF and the Payments sheet / CSV for the FPM columns.
+
+Add a new subsection here for each later release, newest first.
 
 ## Troubleshooting
 | Symptom | Check |
 |---|---|
 | Login succeeds but immediately asks to sign in again | You are on `http://`; use `https://` (secure cookies). |
 | 502 Bad Gateway | `sudo systemctl status rts`, `journalctl -u rts -n 100` |
-| Service exits with "SESSION_SECRET must be at least 32 characters" or "ADMIN_LOGIN_PASSWORD_HASH is required" | `.env.local` values missing or file not readable by `rts` |
+| Service exits with "SESSION_SECRET must be at least 32 characters", "ADMIN_LOGIN_PASSWORD_HASH is required" or "RESEARCH_LOGIN_PASSWORD_HASH is required" | `.env.local` values missing or file not readable by `rts` |
 | Admin password always rejected | The hash line must be pasted exactly as printed (with `\$`). |
 | Emails fail | Admin → Email issues shows the SMTP error; check port 587 outbound is allowed from the server. |
+| A push was not deployed | `journalctl -u rts-update -n 100`. "local edits to tracked files": someone edited code on the server; see `sudo -u rts git -C /opt/rts/app status`. "cannot fast-forward": history was rewritten on GitHub; ask the developer. A commit that failed once isn't retried; push a fix or run `sudo /usr/local/sbin/rts-update --force`. |
+| Deploy log shows `git fetch` permission denied | The deploy key isn't on GitHub, or port 22 is blocked (use the `ssh.github.com:443` URL from §3). |
+| `! … already installed with different content` in the deploy log | A policy file for an installed version was edited. Versions are immutable: change values in Admin → Policy, or add a new version file. |

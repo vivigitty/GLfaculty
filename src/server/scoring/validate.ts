@@ -4,6 +4,14 @@ import { isHidden, resolveOptions, visibleOptions } from "@/lib/policyView";
 
 export type FieldError = { path: string; message: string };
 
+/**
+ * A teaching row the faculty member added (e.g. via "Add 5 rows") but never filled in. Such rows are
+ * ignored on submit — never reported as missing data — and dropped from the submitted record.
+ */
+export function isBlankTeachingRow(r: SubmissionContent["teaching"][number]): boolean {
+  return [r.courseName, r.courseType, r.sections, r.students, r.feedback, r.notes, ...Object.values(r.hours)].every((v) => (v ?? "").trim() === "");
+}
+
 const NUM = /^\d+(\.\d+)?$/;
 const INT = /^\d+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -23,6 +31,8 @@ export function validateContent(content: SubmissionContent, policy: Policy, mode
   const cols = new Set(policy.teaching.columns.map((c) => c.key));
 
   content.teaching.forEach((row, i) => {
+    // Blank rows are dropped at submission, so they never block it (row numbers stay as shown on screen).
+    if (isBlankTeachingRow(row)) return;
     const p = `teaching.${row.id}`;
     if (mode === "submit" && blank(row.courseName)) errors.push({ path: `${p}.courseName`, message: `Course ${i + 1}: enter the course name.` });
     if (row.courseType && policy.teaching.courseTypes && !policy.teaching.courseTypes.some((t) => t.key === row.courseType)) {

@@ -1,13 +1,13 @@
 "use client";
 
 import { useActionState } from "react";
-import { adminLoginAction, facultyLoginAction, type LoginState } from "@/app/actions/auth";
+import { adminLoginAction, facultyLoginAction, researchLoginAction, type LoginState } from "@/app/actions/auth";
 
-export function LoginForms({ isAdmin, options }: { isAdmin: boolean; options: { id: string; label: string }[] }) {
+export function LoginForms({ role, options }: { role: "ADMIN" | "RESEARCH" | "FACULTY"; options: { id: string; label: string }[] }) {
   const [fState, fAction, fPending] = useActionState<LoginState, FormData>(facultyLoginAction, {});
-  const [aState, aAction, aPending] = useActionState<LoginState, FormData>(adminLoginAction, {});
+  const [aState, aAction, aPending] = useActionState<LoginState, FormData>(role === "RESEARCH" ? researchLoginAction : adminLoginAction, {});
 
-  if (isAdmin) {
+  if (role !== "FACULTY") {
     return (
       <form action={aAction} className="stack" noValidate>
         {aState.error && <div className="alert alert-bad" role="alert">{aState.error}</div>}
@@ -20,7 +20,7 @@ export function LoginForms({ isAdmin, options }: { isAdmin: boolean; options: { 
           <input id="password" name="password" type="password" className="input" autoComplete="current-password" required />
         </div>
         <button className="btn btn-primary btn-block" disabled={aPending}>
-          {aPending ? "Signing in…" : "Sign in as Admin"}
+          {aPending ? "Signing in…" : role === "RESEARCH" ? "Sign in as Research team" : "Sign in as Admin"}
         </button>
       </form>
     );

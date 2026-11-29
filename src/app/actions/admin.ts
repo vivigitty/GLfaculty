@@ -12,6 +12,7 @@ import * as email from "@/server/services/email";
 import * as policies from "@/server/services/policies";
 import { generateExport } from "@/server/services/exports";
 import * as recompute from "@/server/services/recompute";
+import * as research from "@/server/services/research";
 
 /** Admin server actions. Every one re-checks the Admin session on the server. */
 
@@ -54,6 +55,15 @@ export async function adjustCategoryAction(submissionId: string, revision: numbe
   }, "Approved points updated");
 }
 
+export async function adjustSeparateAction(submissionId: string, revision: number, column: string, value: string, reason: string): Promise<ActionResult> {
+  return run(async () => {
+    const { actor } = await adminAction();
+    await subs.adjustApprovedSeparate(id.parse(submissionId), rev.parse(revision), z.string().regex(/^[a-z][a-z0-9]*$/).max(40).parse(column), String(value), text.parse(reason ?? ""), actor);
+    touch(`/admin/submissions/${submissionId}`);
+    return undefined;
+  }, "Approved FPM points updated");
+}
+
 export async function lineReviewAction(submissionId: string, revision: number, lineId: string, input: { status: string; note: string; approvedPoints: string | null; reason: string }): Promise<ActionResult> {
   return run(async () => {
     const { actor } = await adminAction();
@@ -73,6 +83,16 @@ export async function bulkLineStatusAction(submissionId: string, revision: numbe
     touch(`/admin/submissions/${submissionId}`);
     return undefined;
   }, status === "VERIFIED" ? "Selected lines marked verified" : "Selected lines marked unverified");
+}
+
+export async function returnToResearchAction(submissionId: string, revision: number, reason: string): Promise<ActionResult> {
+  return run(async () => {
+    const { actor } = await adminAction();
+    const sid = id.parse(submissionId);
+    await research.returnToResearch(sid, rev.parse(revision), text.parse(reason ?? ""), actor);
+    touch(`/admin/submissions/${sid}`, "/admin", "/research");
+    return undefined;
+  }, "Sent back to the Research team");
 }
 
 export async function exportAndEmailAction(submissionId: string, op: "regenerate" | "resend"): Promise<ActionResult> {

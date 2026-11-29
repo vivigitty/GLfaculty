@@ -92,8 +92,14 @@ export function editableParameters(p: Policy): PolicyParam[] {
     add("Teaching", `${c.label} — T points per hour`, ["teaching", "courseTypes", i, "pointsPerHour"], { type: "decimal" }, c.pointsPerHour);
     if (c.minStudentsPerSection !== undefined) add("Teaching", `${c.label} — minimum students per section`, ["teaching", "courseTypes", i, "minStudentsPerSection"], { type: "int" }, c.minStudentsPerSection);
   });
+  t.ratePaidColumns.forEach((rc, i) => {
+    const label = t.columns.find((c) => c.key === rc.column)?.label ?? rc.column;
+    add("Teaching", `${label} — ₹ per ${label} point (paid separately)`, ["teaching", "ratePaidColumns", i, "ratePerPoint"], { type: "decimal" }, rc.ratePerPoint, `${label} hours earn no T points; ${label} points × this rate is payable separately, outside the RTS minimum.`);
+    add("Teaching", `${label} rate — sign-off`, ["teaching", "ratePaidColumns", i, "signoff"], SIGNOFF, rc.signoff);
+  });
+  const ratePaid = new Set(t.ratePaidColumns.map((rc) => rc.column));
   t.columns.forEach((c, i) => {
-    add("Teaching", `${c.label} hours count for T points`, ["teaching", "pointsConversion", "excludedColumns"], { type: "member", member: c.key }, t.pointsConversion.excludedColumns.includes(c.key) ? "false" : "true");
+    if (!ratePaid.has(c.key)) add("Teaching", `${c.label} hours count for T points`, ["teaching", "pointsConversion", "excludedColumns"], { type: "member", member: c.key }, t.pointsConversion.excludedColumns.includes(c.key) ? "false" : "true");
     add("Teaching", `${c.label} hours count towards the teaching cap`, ["teaching", "capExcludedColumns"], { type: "member", member: c.key }, t.capExcludedColumns.includes(c.key) ? "false" : "true");
     if (c.signoff) add("Teaching", `${c.label} column — sign-off`, ["teaching", "columns", i, "signoff"], SIGNOFF, c.signoff);
   });

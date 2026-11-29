@@ -10,6 +10,9 @@ import { Card, Empty, PageHeader, StatusBadge } from "@/components/ui";
 import { fmtDateTime, fmtPoints, STATUS_LABEL } from "@/lib/format";
 import { designationLabel } from "@/lib/policyView";
 import { totalOf } from "@/server/scoring/engine";
+import { reviewStage } from "@/server/domain/research";
+
+const STAGES = ["DRAFT", "PENDING_RESEARCH", ...SUBMISSION_STATUSES.filter((s) => s !== "DRAFT")];
 
 export const metadata = { title: "Submissions" };
 
@@ -43,7 +46,7 @@ export default async function SubmissionsList({ searchParams }: { searchParams: 
             <label htmlFor="f-status">Status</label>
             <select id="f-status" name="status" className="input" defaultValue={sp.status ?? ""}>
               <option value="">All</option>
-              {SUBMISSION_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+              {STAGES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
             </select>
           </div>
           <div className="field">
@@ -97,7 +100,7 @@ export default async function SubmissionsList({ searchParams }: { searchParams: 
                       <td className="strong">{s.facultySnapshot?.displayName ?? <span className="muted">(draft)</span>}</td>
                       <td className="small">{s.facultySnapshot ? designationLabel(policy, s.facultySnapshot.designationKey) : "—"}</td>
                       <td className="small">{s.academicYearId}</td>
-                      <td><StatusBadge status={s.status} /></td>
+                      <td><StatusBadge status={reviewStage(s)} /></td>
                       <td className="num small">{s.submittedPoints ? `${fmtPoints(s.submittedPoints.R)} / ${fmtPoints(s.submittedPoints.T)} / ${fmtPoints(s.submittedPoints.S)}` : "—"}</td>
                       <td className="num strong">{s.approvedPoints && s.status !== "DRAFT" ? fmtPoints(totalOf(s.approvedPoints)) : "—"}</td>
                       <td>{e ? <StatusBadge status={e.status} /> : <span className="muted small">—</span>}</td>

@@ -68,6 +68,11 @@ email:
       body: |
         A faculty member has submitted their RTS record for {{year}} (reference {{reference}}).
         Review it in the Admin portal: {{link}}
+    RESEARCH_NOTICE:
+      subject: "RTS submission awaiting Research verification"
+      body: |
+        A faculty member has submitted their RTS record for {{year}} (reference {{reference}}).
+        Its Research entries are waiting for Research team verification: {{link}}
     ACCESS_CODE:
       subject: "Your RTS portal access code"
       body: |

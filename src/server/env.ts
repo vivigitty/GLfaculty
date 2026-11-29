@@ -5,6 +5,9 @@ const schema = z.object({
   ALLOW_EPHEMERAL_DATA_DIR: z.enum(["true", "false"]).default("false"),
   ADMIN_LOGIN_USERNAME: z.string().default("admin"),
   ADMIN_LOGIN_PASSWORD_HASH: z.string().default(""),
+  RESEARCH_LOGIN_USERNAME: z.string().default("research"),
+  RESEARCH_LOGIN_PASSWORD_HASH: z.string().default(""),
+  RESEARCH_NOTIFY_EMAIL: z.string().default(""),
   SESSION_SECRET: z.string().default(""),
   SESSION_TTL_MINUTES: z.coerce.number().int().positive().default(120),
   EMAIL_PROVIDER: z.enum(["outbox", "smtp"]).default("outbox"),
@@ -36,6 +39,8 @@ export function env(): Env {
   if (parsed.NODE_ENV === "production") {
     if (parsed.SESSION_SECRET.length < 32) throw new Error("SESSION_SECRET must be at least 32 characters in production.");
     if (!parsed.ADMIN_LOGIN_PASSWORD_HASH) throw new Error("ADMIN_LOGIN_PASSWORD_HASH is required in production.");
+    // Research lines of every submission wait for the Research team, so its login must exist.
+    if (!parsed.RESEARCH_LOGIN_PASSWORD_HASH) throw new Error("RESEARCH_LOGIN_PASSWORD_HASH is required in production.");
   }
   cached = parsed;
   return parsed;

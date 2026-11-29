@@ -15,3 +15,6 @@ test-data/
 # Source workbooks may contain personal data
 Current Sheet used/
 *.xlsm
+
+# Training videos are large; share them outside Git
+training/*.mp4
