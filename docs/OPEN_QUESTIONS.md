@@ -26,6 +26,7 @@ documented interim behaviour. Once the owner decides, the Admin changes the valu
 | 12 | **Email provider** | Outbox (dev) and SMTP adapters; generic signed webhook for delivery / bounce. | Which provider? Map its webhook payload. |
 | 13 | **Historical payments** | Admin enters them per year, marked "imported". | Bulk import needed? |
 | 14 | **Differential sign** | Corrected − Paid (workbook). | Confirm. |
+| 15 | **Research password reset by email** | Research login only: "Forgot password?" emails a 30-minute single-use link through the Research team's own SMTP account (`RESEARCH_SMTP_*`) to `RESEARCH_RECOVERY_EMAIL`, so the Admin cannot reset it (Admin verifies T/S; Research accountable for R). Admin login has no email reset. Whoever controls the Research mailbox controls the Research login; root on the server can still override. | Product owner to approve the policy and confirm which mailbox is the recovery address. |
 
 ## Resolved by the Nov 2026 sign-off (now implemented)
 

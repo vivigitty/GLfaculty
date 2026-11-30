@@ -7,6 +7,7 @@ import { newId } from "../store/fileStore";
 import { audit, type Actor } from "../audit";
 import { normalizeAccessCode, verifySecret } from "./secrets";
 import { isLocked, recordFailure, recordSuccess } from "./rateLimit";
+import { researchPasswordHash } from "./researchReset";
 
 /**
  * Framework-independent authentication logic (unit-testable without Next.js).
@@ -71,7 +72,8 @@ export async function loginStaff(role: StaffRole, username: string, password: st
   const keys = [`ip:${ip}`, role === "ADMIN" ? "admin" : "research"];
   if (isLocked(keys)) return { ok: false, error: LOCKED_ERROR };
   const e = env();
-  const hash = role === "ADMIN" ? e.ADMIN_LOGIN_PASSWORD_HASH : e.RESEARCH_LOGIN_PASSWORD_HASH;
+  // Research: a password set through the emailed reset link replaces the .env.local hash.
+  const hash = role === "ADMIN" ? e.ADMIN_LOGIN_PASSWORD_HASH : await researchPasswordHash();
   const userOk = crypto.timingSafeEqual(
     crypto.createHash("sha256").update(username.trim()).digest(),
     crypto.createHash("sha256").update(staffUsername(role)).digest(),

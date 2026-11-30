@@ -8,6 +8,14 @@ const schema = z.object({
   RESEARCH_LOGIN_USERNAME: z.string().default("research"),
   RESEARCH_LOGIN_PASSWORD_HASH: z.string().default(""),
   RESEARCH_NOTIFY_EMAIL: z.string().default(""),
+  // Research team's own mail account, used only for its password-reset link. Kept separate from
+  // the Admin's SMTP settings so the Admin cannot receive or redirect the Research reset link.
+  RESEARCH_SMTP_HOST: z.string().default(""),
+  RESEARCH_SMTP_PORT: z.coerce.number().int().default(587),
+  RESEARCH_SMTP_USER: z.string().default(""),
+  RESEARCH_SMTP_PASSWORD: z.string().default(""),
+  RESEARCH_EMAIL_FROM: z.string().default(""),
+  RESEARCH_RECOVERY_EMAIL: z.string().default(""),
   SESSION_SECRET: z.string().default(""),
   SESSION_TTL_MINUTES: z.coerce.number().int().positive().default(120),
   EMAIL_PROVIDER: z.enum(["outbox", "smtp"]).default("outbox"),

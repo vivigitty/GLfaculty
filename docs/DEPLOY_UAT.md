@@ -80,6 +80,13 @@ ADMIN_LOGIN_USERNAME=admin
 ADMIN_LOGIN_PASSWORD_HASH=<paste the whole value printed by hash-password, including the \$ signs>
 RESEARCH_LOGIN_USERNAME=research
 RESEARCH_LOGIN_PASSWORD_HASH=<the second hash-password value>
+# Optional Research "Forgot password?" — the Research team's own mail account (see §4a)
+RESEARCH_SMTP_HOST=
+RESEARCH_SMTP_PORT=587
+RESEARCH_SMTP_USER=
+RESEARCH_SMTP_PASSWORD=
+RESEARCH_EMAIL_FROM=
+RESEARCH_RECOVERY_EMAIL=
 SESSION_SECRET=<paste the openssl output>
 SESSION_TTL_MINUTES=120
 APP_BASE_URL=https://SERVER_IP
@@ -99,6 +106,39 @@ sudo chmod 600 /opt/rts/app/.env.local
 Email notes: access codes are **emailed** and shown to the Admin only if sending fails, so UAT needs working
 SMTP. Until SMTP is ready you may set `EMAIL_PROVIDER=outbox`; messages (including codes) are then written
 to `/var/lib/rts/data/outbox/*.eml` and must be read on the server — use only with test faculty records.
+
+### 4a. Research password reset by email (optional)
+
+The Admin verifies Teaching and Service; the Research team is accountable for Research. So the Research
+login has its own **Forgot the Research password?** link, and the Admin has no way to reset it from the
+portal. The link is emailed through the Research team's own mail account, not the Admin's `SMTP_*`
+settings:
+
+- `RESEARCH_SMTP_HOST`, `RESEARCH_SMTP_PORT`, `RESEARCH_SMTP_USER`, `RESEARCH_SMTP_PASSWORD`: the Research
+  team's mailbox (e.g. an app password for a shared Research mailbox). Ask the Research team to type
+  these in themselves if they should not be known to the Admin.
+- `RESEARCH_RECOVERY_EMAIL`: where the link goes. If empty, it goes to `RESEARCH_SMTP_USER`.
+- `RESEARCH_EMAIL_FROM`: optional sender; defaults to `RESEARCH_SMTP_USER`.
+
+If `RESEARCH_SMTP_HOST` or the recovery address is missing, the link is hidden and the reset page says
+reset is not set up. After a reset:
+
+- The new password hash is stored in `/var/lib/rts/data/research-credential/research.yaml` and replaces
+  `RESEARCH_LOGIN_PASSWORD_HASH`. Changing the `.env.local` value has **no effect** while that file exists.
+- Everyone signed in as Research is signed out, and a "password was changed" email goes to the
+  recovery address.
+- Admin → Audit shows `RESEARCH_PASSWORD_RESET_REQUESTED` / `RESEARCH_PASSWORD_RESET` (never the link or
+  the password).
+
+Links expire after 30 minutes, work once, and a new request cancels the previous link. At most 5 links
+are sent per hour.
+
+**Emergency reset on the server** (e.g. the Research mailbox is lost): put a new hash in `.env.local`
+as in §4, then remove the stored one so `.env.local` applies again, and restart:
+```bash
+sudo -u rts rm /var/lib/rts/data/research-credential/research.yaml && sudo systemctl restart rts
+```
+Anyone with root on the server can do this, so server access must be limited accordingly.
 
 ## 5. Build and seed
 ```bash
@@ -330,6 +370,23 @@ Add `RESEARCH_LOGIN_USERNAME=research`, `RESEARCH_LOGIN_PASSWORD_HASH=<value>` a
 
 Add a new subsection here for each later release, newest first.
 
+### Release — Research password reset by email
+**Without any `.env.local` change** the app starts and works as before: the "Forgot the Research
+password?" link is hidden, the reset page says reset is not set up, and the Research login keeps using
+`RESEARCH_LOGIN_PASSWORD_HASH`. No data migration.
+
+**To turn it on:**
+1. Check that the reset link will point at the server, not localhost. The link is built from `APP_BASE_URL`:
+   ```bash
+   sudo grep '^APP_BASE_URL=' /opt/rts/app/.env.local
+   ```
+   It must be the `https://` address people use (e.g. `https://SERVER_IP`), never `localhost`. If the
+   line is missing the app falls back to `http://localhost:3000` and emailed links will not work.
+2. Add the `RESEARCH_SMTP_*` and `RESEARCH_RECOVERY_EMAIL` lines (§4a) to `.env.local`.
+3. `sudo systemctl restart rts`, then open `/login?role=research` and check the link appears.
+4. Request a link and confirm the email arrives at the Research recovery address with an `https://`
+   link to the server. Completing it changes the Research password.
+
 ## Troubleshooting
 | Symptom | Check |
 |---|---|
@@ -337,6 +394,8 @@ Add a new subsection here for each later release, newest first.
 | 502 Bad Gateway | `sudo systemctl status rts`, `journalctl -u rts -n 100` |
 | Service exits with "SESSION_SECRET must be at least 32 characters", "ADMIN_LOGIN_PASSWORD_HASH is required" or "RESEARCH_LOGIN_PASSWORD_HASH is required" | `.env.local` values missing or file not readable by `rts` |
 | Admin password always rejected | The hash line must be pasted exactly as printed (with `\$`). |
+| New `RESEARCH_LOGIN_PASSWORD_HASH` is ignored | A password set by email reset is in force; see §4a "Emergency reset". |
+| Research reset email never arrives | Admin → Audit: `RESEARCH_RESET_EMAIL_FAILED` shows the SMTP error code; check the `RESEARCH_SMTP_*` lines. |
 | Emails fail | Admin → Email issues shows the SMTP error; check port 587 outbound is allowed from the server. |
 | A push was not deployed | `journalctl -u rts-update -n 100`. "local edits to tracked files": someone edited code on the server; see `sudo -u rts git -C /opt/rts/app status`. "cannot fast-forward": history was rewritten on GitHub; ask the developer. A commit that failed once isn't retried; push a fix or run `sudo /usr/local/sbin/rts-update --force`. |
 | Deploy log shows `git fetch` permission denied | The deploy key isn't on GitHub, or port 22 is blocked (use the `ssh.github.com:443` URL from §3). |

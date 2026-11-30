@@ -2,6 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { facultyLoginOptions } from "@/server/services/faculty";
 import { HOME, getAuthFor } from "@/server/auth/session";
+import { researchResetConfigured } from "@/server/auth/researchReset";
+import { AuthShell } from "./AuthShell";
 import { LoginForms } from "./LoginForms";
 
 export const metadata = { title: "Sign in" };
@@ -14,43 +16,30 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (await getAuthFor(chosen)) redirect(HOME[chosen]);
   const options = chosen === "FACULTY" ? await facultyLoginOptions() : [];
   return (
-    <>
-      <header className="topbar">
-        <div className="topbar-inner">
-          <span className="brand">
-            <span className="brand-mark" aria-hidden>
-              RTS
-            </span>
-            <span>
-              RTS Portal<small>Research · Teaching · Service</small>
-            </span>
-          </span>
-        </div>
-      </header>
-      <div className="login-wrap">
-        <div className="card login-card">
-          <div className="card-body stack">
-            <div>
-              <h1>Sign in</h1>
-              <p className="muted small" style={{ marginTop: 4 }}>
-                Annual RTS submission and review.
-              </p>
-            </div>
-            <div className="seg" role="navigation" aria-label="Choose role">
-              <Link href="/login" aria-current={chosen === "FACULTY" ? "page" : undefined}>
-                Faculty
-              </Link>
-              <Link href="/login?role=research" aria-current={chosen === "RESEARCH" ? "page" : undefined}>
-                Research
-              </Link>
-              <Link href="/login?role=admin" aria-current={chosen === "ADMIN" ? "page" : undefined}>
-                Admin
-              </Link>
-            </div>
-            <LoginForms role={chosen} options={options} />
-          </div>
-        </div>
+    <AuthShell>
+      <div>
+        <h1>Sign in</h1>
+        <p className="muted small" style={{ marginTop: 4 }}>
+          Annual RTS submission and review.
+        </p>
       </div>
-    </>
+      <div className="seg" role="navigation" aria-label="Choose role">
+        <Link href="/login" aria-current={chosen === "FACULTY" ? "page" : undefined}>
+          Faculty
+        </Link>
+        <Link href="/login?role=research" aria-current={chosen === "RESEARCH" ? "page" : undefined}>
+          Research
+        </Link>
+        <Link href="/login?role=admin" aria-current={chosen === "ADMIN" ? "page" : undefined}>
+          Admin
+        </Link>
+      </div>
+      <LoginForms role={chosen} options={options} />
+      {chosen === "RESEARCH" && researchResetConfigured() && (
+        <Link href="/login/research-forgot" className="small">
+          Forgot the Research password?
+        </Link>
+      )}
+    </AuthShell>
   );
 }

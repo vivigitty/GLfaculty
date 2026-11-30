@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { loginFaculty, loginStaff, logout } from "@/server/auth/core";
+import { RESET_REQUEST_MESSAGE, completeResearchReset, requestResearchReset } from "@/server/auth/researchReset";
 import { HOME, LOGIN, clearSessionCookie, clientIp, currentToken, setSessionCookie } from "@/server/auth/session";
 
 export type LoginState = { error?: string };
@@ -42,4 +43,24 @@ export async function logoutAction(role: "ADMIN" | "RESEARCH" | "FACULTY"): Prom
   await logout(await currentToken(r));
   await clearSessionCookie(r);
   redirect(LOGIN[r]);
+}
+
+// ------------------------------------------------------------------ Research password reset (by email)
+
+export type ResetRequestState = { sent?: boolean; message?: string };
+export type ResetState = { error?: string; done?: boolean };
+
+/** Always answers with the same neutral message; nothing on the page reveals what happened. */
+export async function requestResearchResetAction(_prev: ResetRequestState, _form: FormData): Promise<ResetRequestState> {
+  await requestResearchReset(await clientIp());
+  return { sent: true, message: RESET_REQUEST_MESSAGE };
+}
+
+const resetForm = z.object({ token: z.string().max(200), password: z.string().max(400), confirm: z.string().max(400) });
+
+export async function completeResearchResetAction(_prev: ResetState, form: FormData): Promise<ResetState> {
+  const v = resetForm.safeParse({ token: form.get("token") ?? "", password: form.get("password") ?? "", confirm: form.get("confirm") ?? "" });
+  if (!v.success) return { error: "Enter the new password twice." };
+  const res = await completeResearchReset(v.data.token, v.data.password, v.data.confirm, await clientIp());
+  return res.ok ? { done: true } : { error: res.error };
 }

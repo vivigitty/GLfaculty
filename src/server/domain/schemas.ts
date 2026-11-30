@@ -388,6 +388,38 @@ export const paymentSchema = z.object({
 });
 export type Payment = z.infer<typeof paymentSchema>;
 
+// ---------------------------------------------------------------- Research password reset
+/**
+ * The Research password set through the emailed reset link. When present it replaces
+ * RESEARCH_LOGIN_PASSWORD_HASH from .env.local. No Admin screen reads or writes it.
+ */
+export const researchCredentialSchema = z.object({
+  ...base,
+  passwordHash: z.string().min(1),
+  changedAt: isoDateTime,
+  resetTokenId: z.string(),
+});
+export type ResearchCredential = z.infer<typeof researchCredentialSchema>;
+
+/** One emailed reset link. Only the SHA-256 of the token is stored; the token itself is only in the email. */
+export const researchResetTokenSchema = z.object({
+  ...base,
+  tokenHash: z.string().length(64),
+  createdAt: isoDateTime,
+  expiresAt: isoDateTime,
+  usedAt: isoDateTime.nullable(),
+  cancelledAt: isoDateTime.nullable(),
+  requestIp: z.string(),
+  recipient: z.string(),
+  // Send attempt, recorded here rather than in email-attempts (which Admin screens list).
+  sendStatus: z.enum(["QUEUED", "SEND_ACCEPTED", "FAILED"]),
+  provider: z.string(),
+  providerMessageId: z.string().nullable(),
+  errorCode: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+});
+export type ResearchResetToken = z.infer<typeof researchResetTokenSchema>;
+
 // ---------------------------------------------------------------- Sessions & audit
 export const sessionSchema = z.object({
   ...base,

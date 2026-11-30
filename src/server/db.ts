@@ -10,6 +10,8 @@ import {
   paymentSchema,
   policyRecordSchema,
   receiptSchema,
+  researchCredentialSchema,
+  researchResetTokenSchema,
   sessionSchema,
   submissionSchema,
   submissionVersionSchema,
@@ -30,6 +32,8 @@ export const C = {
   payments: "payments",
   sessions: "sessions",
   audit: "audit",
+  researchCredential: "research-credential",
+  researchResetTokens: "research-reset-tokens",
 } as const;
 
 export function createStore(dir: string): FileStore {
@@ -46,6 +50,8 @@ export function createStore(dir: string): FileStore {
   s.register(C.payments, paymentSchema);
   s.register(C.sessions, sessionSchema);
   s.register(C.audit, auditSchema);
+  s.register(C.researchCredential, researchCredentialSchema);
+  s.register(C.researchResetTokens, researchResetTokenSchema);
   return s;
 }
 
