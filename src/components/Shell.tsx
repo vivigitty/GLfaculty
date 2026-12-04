@@ -5,7 +5,7 @@ import { NavLinks } from "./NavLinks";
 const ROLE_OF = { Admin: "ADMIN", Research: "RESEARCH", Faculty: "FACULTY" } as const;
 const HOME_OF = { Admin: "/admin", Research: "/research", Faculty: "/faculty" } as const;
 
-export function Shell({ who, role, links, children }: { who: string; role: keyof typeof ROLE_OF; links: { href: string; label: string }[]; children: React.ReactNode }) {
+export function Shell({ who, role, links, actions, children }: { who: string; role: keyof typeof ROLE_OF; links: { href: string; label: string }[]; actions?: React.ReactNode; children: React.ReactNode }) {
   // More links than fit beside the brand and user box: give navigation its own row.
   const stacked = links.length > 5;
   return (
@@ -23,6 +23,7 @@ export function Shell({ who, role, links, children }: { who: string; role: keyof
           </Link>
           <NavLinks links={links} />
           <div className="userbox">
+            {actions}
             <span>
               {who} <span style={{ opacity: 0.7 }}>· {role === "Research" ? "Research team" : role}</span>
             </span>

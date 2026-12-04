@@ -1,0 +1,11 @@
+#!/bin/sh
+# Before a push, offers to update tickets whose ticket-updates file still says IN_PROGRESS
+# (status, root cause, fix, hours). See ticket-updates/README.md. Skip once with: git push --no-verify
+[ -d ticket-updates ] || exit 0
+TSX="node ./node_modules/tsx/dist/cli.mjs"
+[ -f ./node_modules/tsx/dist/cli.mjs ] || exit 0
+if (exec </dev/tty) 2>/dev/null; then
+  exec $TSX scripts/ticket.ts --prepush </dev/tty
+else
+  exec $TSX scripts/ticket.ts --prepush --no-input </dev/null
+fi

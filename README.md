@@ -15,6 +15,7 @@ npm install
 copy .env.example .env.local      # then fill in the values (see below)
 npm run hash-password -- "choose-a-long-admin-password"   # paste the output into .env.local
 npm run hash-password -- "choose-a-research-password" research   # prints RESEARCH_LOGIN_PASSWORD_HASH=…
+npm run hash-password -- "choose-a-developer-password" developer # optional: DEVELOPER_LOGIN_PASSWORD_HASH=…
 npm run seed                      # installs policy + academic year
 npm run dev                       # http://localhost:3000
 ```
@@ -36,6 +37,19 @@ verifies all three categories as usual. The Admin can send a completed verificat
 Research team with a reason. Submissions without Research lines skip this step; records submitted
 before it existed are not affected. A clarification/resubmission sends the R lines to the Research
 team again.
+
+**Support tickets (Admin → developer).** Every Admin page has a **Report an issue** button in the
+top bar. It raises a numbered bug or enhancement ticket (T-0001, …) with type, priority, description
+and the page it came from, and emails it to `support.developerEmail` in `config/app.yaml`. The
+developer has no login: status, root cause, fix, reference and hours ship with the fix as entries in
+`ticket-updates/T-nnnn.yaml`, written by `npm run ticket` (it asks for status, root cause, fix and
+hours) or by hand; a pre-push hook offers to update any ticket still `IN_PROGRESS` before you push
+(see `ticket-updates/README.md`).
+The app applies new entries when it starts after a deploy (and when the ticket pages are opened), so
+the Admin sees **Ready for testing** and is emailed at `ADMIN_NOTIFY_EMAIL`. The Admin then clicks
+**Accept fix & close** (the developer is emailed the final status) or **Reject** with test notes
+(the ticket returns to *Open* and is emailed to the developer again with its description). Every
+change is kept in the ticket history and the audit log. Tickets live in `data/tickets/`.
 
 `npm run seed -- --demo` additionally creates three **fictional** demo faculty and writes their
 access codes to `data/DEMO_ACCESS_CODES.txt` (refused when `NODE_ENV=production`).

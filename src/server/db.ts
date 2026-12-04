@@ -15,6 +15,7 @@ import {
   sessionSchema,
   submissionSchema,
   submissionVersionSchema,
+  ticketSchema,
 } from "./domain/schemas";
 import { env } from "./env";
 
@@ -34,6 +35,7 @@ export const C = {
   audit: "audit",
   researchCredential: "research-credential",
   researchResetTokens: "research-reset-tokens",
+  tickets: "tickets",
 } as const;
 
 export function createStore(dir: string): FileStore {
@@ -52,6 +54,7 @@ export function createStore(dir: string): FileStore {
   s.register(C.audit, auditSchema);
   s.register(C.researchCredential, researchCredentialSchema);
   s.register(C.researchResetTokens, researchResetTokenSchema);
+  s.register(C.tickets, ticketSchema);
   return s;
 }
 

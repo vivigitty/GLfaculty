@@ -13,6 +13,11 @@ notifications:
   facultyOnClarification: true
   facultyOnDecision: true
 
+# Support tickets ("Report an issue" in the Admin portal). New tickets, Admin comments and test
+# results (accepted = final status; rejected = reopened) are emailed here.
+support:
+  developerEmail: "vivek.harikrishnan@gmail.com"
+
 email:
   maxAutomaticAttempts: 3            # bounded retries for transient provider failures
   # Placeholders: {{name}} {{year}} {{status}} {{reference}} {{link}} {{message}}
@@ -73,6 +78,16 @@ email:
       body: |
         A faculty member has submitted their RTS record for {{year}} (reference {{reference}}).
         Its Research entries are waiting for Research team verification: {{link}}
+    TICKET_NOTICE:
+      subject: "RTS support ticket {{ticket}}: {{status}}"
+      body: |
+        {{ticket}} ({{type}}, {{priority}}): {{title}}
+        Status: {{status}}
+        Updated by: {{by}}
+
+        {{text}}
+
+        Open the ticket: {{link}}
     ACCESS_CODE:
       subject: "Your RTS portal access code"
       body: |

@@ -22,6 +22,8 @@ const appSchema = z.object({
     facultyOnClarification: z.boolean(),
     facultyOnDecision: z.boolean(),
   }),
+  /** Support tickets: where new tickets and Admin test results are emailed. */
+  support: z.object({ developerEmail: z.string() }).default({ developerEmail: "" }),
   email: z.object({
     maxAutomaticAttempts: z.number().int().min(1).max(5),
     templates: z.record(z.string(), z.object({ subject: z.string(), body: z.string() })),

@@ -13,7 +13,10 @@
     "seed": "tsx scripts/seed.ts",
     "hash-password": "tsx scripts/hash-password.ts",
     "backup": "tsx scripts/backup.ts",
-    "restore": "tsx scripts/restore.ts"
+    "restore": "tsx scripts/restore.ts",
+    "ticket": "tsx scripts/ticket.ts",
+    "ticket:check": "tsx scripts/ticket-check.ts",
+    "prepare": "git config core.hooksPath .githooks || exit 0"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

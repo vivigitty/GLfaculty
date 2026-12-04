@@ -67,6 +67,12 @@ p { margin: 0; }
 .userbox { display: flex; align-items: center; gap: 12px; font-size: 13px; color: rgba(255,255,255,0.85); white-space: nowrap; }
 .userbox button { background: transparent; border: 1px solid rgba(255,255,255,0.35); color: #fff; padding: 5px 10px; border-radius: 6px; cursor: pointer; font: inherit; }
 .userbox button:hover { background: rgba(255,255,255,0.1); }
+.userbox .report-issue { color: #fff; border: 1px solid rgba(255,255,255,0.35); padding: 5px 10px; border-radius: 6px; font-size: 13px; }
+.userbox .report-issue:hover { background: rgba(255,255,255,0.1); text-decoration: none; }
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li { padding: 12px 18px; border-top: 1px solid var(--line, #e5e7eb); }
+.timeline li:first-child { border-top: 0; }
+.timeline .pre { white-space: pre-wrap; margin-top: 4px; }
 /* Many links (Admin): brand + user on the first row, navigation on its own full-width row that wraps
    instead of being cut off on the right. */
 .topbar-inner.stacked { flex-wrap: wrap; height: auto; row-gap: 0; padding-top: 8px; }

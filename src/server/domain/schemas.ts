@@ -7,7 +7,7 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 const isoDateTime = z.string().datetime({ offset: true });
 const base = { id: z.string(), _rev: z.number().int().positive() };
 
-export const ROLES = ["ADMIN", "RESEARCH", "FACULTY", "SYSTEM"] as const;
+export const ROLES = ["ADMIN", "RESEARCH", "FACULTY", "DEVELOPER", "SYSTEM"] as const;
 export type ActorRole = (typeof ROLES)[number];
 
 export const FACULTY_CATEGORIES = ["STANDARD", "JUNIOR"] as const;
@@ -323,7 +323,7 @@ export const emailAttemptSchema = z.object({
   submissionId: z.string().nullable(),
   exportId: z.string().nullable(),
   facultyId: z.string().nullable(),
-  purpose: z.enum(["INITIAL_EXPORT", "FINAL_EXPORT", "RESEND_EXPORT", "STATUS_NOTICE", "ADMIN_NOTICE", "ACCESS_CODE", "POLICY_RECOMPUTED", "POLICY_DRAFT_NOTICE", "RESEARCH_NOTICE"]),
+  purpose: z.enum(["INITIAL_EXPORT", "FINAL_EXPORT", "RESEND_EXPORT", "STATUS_NOTICE", "ADMIN_NOTICE", "ACCESS_CODE", "POLICY_RECOMPUTED", "POLICY_DRAFT_NOTICE", "RESEARCH_NOTICE", "TICKET_NOTICE"]),
   recipientEmail: z.string(),
   subject: z.string(),
   attemptNumber: z.number().int().positive(),
@@ -445,3 +445,55 @@ export const auditSchema = z.object({
   reason: z.string(),
 });
 export type AuditEvent = z.infer<typeof auditSchema>;
+
+// ---------------------------------------------------------------- Support tickets (Admin ↔ developer)
+export const TICKET_TYPES = ["BUG", "ENHANCEMENT"] as const;
+export const TICKET_PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
+/**
+ * OPEN → IN_PROGRESS → READY_FOR_TEST → ACCEPTED (closed)
+ *   ↑__________ Admin rejects the fix ___|
+ * Developer status changes arrive from ticket-updates/*.yaml files shipped with the fix (no login).
+ * The developer may also close a ticket as WONT_FIX; the Admin may reopen a closed ticket.
+ */
+export const TICKET_STATUSES = ["OPEN", "IN_PROGRESS", "READY_FOR_TEST", "ACCEPTED", "WONT_FIX"] as const;
+export type TicketStatus = (typeof TICKET_STATUSES)[number];
+
+export const ticketSchema = z.object({
+  ...base,
+  /** Human-friendly sequence number, shown as T-0001; also the name of its ticket-updates file. */
+  number: z.number().int().positive(),
+  type: z.enum(TICKET_TYPES),
+  priority: z.enum(TICKET_PRIORITIES),
+  title: z.string().min(1),
+  description: z.string(),
+  /** Page the Admin was on when raising it. */
+  pagePath: z.string(),
+  status: z.enum(TICKET_STATUSES),
+  raisedBy: z.string(),
+  raisedAt: isoDateTime,
+  updatedAt: isoDateTime,
+  rootCause: z.string(),
+  resolution: z.string(),
+  /** Commit / release the fix shipped in. */
+  fixReference: z.string(),
+  hoursLogged: decimalString,
+  closedAt: isoDateTime.nullable(),
+  /** How many entries of ticket-updates/T-nnnn.yaml have been applied (entries are append-only). */
+  updatesApplied: z.number().int().nonnegative(),
+  /** Why the next update entry could not be applied; empty when none is pending. */
+  syncError: z.string(),
+  events: z.array(
+    z.object({
+      at: isoDateTime,
+      actorRole: z.enum(ROLES),
+      actorRef: z.string(),
+      kind: z.enum(["CREATED", "STATUS", "COMMENT", "HOURS", "DETAILS"]),
+      fromStatus: z.enum(TICKET_STATUSES).nullable(),
+      toStatus: z.enum(TICKET_STATUSES).nullable(),
+      hours: decimalString.nullable(),
+      text: z.string(),
+    }),
+  ),
+});
+export type Ticket = z.infer<typeof ticketSchema>;
+export type TicketEvent = Ticket["events"][number];
