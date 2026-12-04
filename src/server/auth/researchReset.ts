@@ -5,7 +5,7 @@ import bcrypt from "bcryptjs";
 import nodemailer from "nodemailer";
 import { C, db } from "../db";
 import type { ResearchCredential, ResearchResetToken, Session } from "../domain/schemas";
-import { env, type Env } from "../env";
+import { appUrl, env, type Env } from "../env";
 import { newId } from "../store/fileStore";
 import { audit, SYSTEM, type Actor } from "../audit";
 import type { EmailProvider, SendResult } from "../email/provider";
@@ -174,7 +174,7 @@ export async function requestResearchReset(ip: string, now = Date.now()): Promis
 
   // The token goes in the URL fragment (#), which browsers never send to the server, so it stays
   // out of nginx/app access logs.
-  const link = `${env().APP_BASE_URL.replace(/\/+$/, "")}/login/research-reset#token=${token}`;
+  const link = appUrl(`/login/research-reset#token=${token}`);
   const text = [
     "A password reset was requested for the RTS Portal Research team login.",
     "",

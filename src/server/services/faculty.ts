@@ -6,7 +6,7 @@ import { audit, type Actor } from "../audit";
 import { generateAccessCode, hashSecret } from "../auth/secrets";
 import { currentPolicy } from "./config";
 import { sendEmail } from "./email";
-import { env } from "../env";
+import { appUrl } from "../env";
 import { UserError, normalizeEmail, nowIso, reasonRequired } from "./common";
 
 export const facultyInput = z.object({
@@ -143,7 +143,7 @@ export async function issueAccessCode(id: string, actor: Actor): Promise<{ code:
     email = await sendEmail({
       purpose: "ACCESS_CODE",
       to: faculty.email,
-      vars: { name: faculty.displayName, code, link: `${env().APP_BASE_URL}/login`, year: "", reference: "", status: "", message: "" },
+      vars: { name: faculty.displayName, code, link: appUrl("/login"), year: "", reference: "", status: "", message: "" },
       submissionId: null,
       facultyId: faculty.id,
       idempotencyBase: `access:${faculty.id}:g${faculty.access.generation}`,

@@ -27,7 +27,7 @@ import { isAcceptingSubmissions } from "./academicYears";
 import { generateExport } from "./exports";
 import { emailVarsFor, sendEmail } from "./email";
 import { appConfig } from "./config";
-import { env } from "../env";
+import { appUrl, env } from "../env";
 import { UserError, nowIso, reasonRequired } from "./common";
 import { REVIEWABLE_STATUSES, categorySum, initialResearchReview, isResearchLine, researchPending, reviewStage } from "../domain/research";
 
@@ -248,11 +248,11 @@ export async function afterSubmit(submissionId: string): Promise<void> {
     const cfg = await appConfig();
     const adminTo = env().ADMIN_NOTIFY_EMAIL;
     if (cfg.notifications.adminOnSubmission && adminTo) {
-      await sendEmail({ purpose: "ADMIN_NOTICE", to: adminTo, vars: { ...vars, link: `${env().APP_BASE_URL}/admin/submissions/${submissionId}` }, submissionId, facultyId: null, idempotencyBase: `adminnotice:${submissionId}:v${sub.currentVersion}`, actor: SYSTEM });
+      await sendEmail({ purpose: "ADMIN_NOTICE", to: adminTo, vars: { ...vars, link: appUrl(`/admin/submissions/${submissionId}`) }, submissionId, facultyId: null, idempotencyBase: `adminnotice:${submissionId}:v${sub.currentVersion}`, actor: SYSTEM });
     }
     const researchTo = env().RESEARCH_NOTIFY_EMAIL;
     if (researchPending(sub) && researchTo) {
-      await sendEmail({ purpose: "RESEARCH_NOTICE", to: researchTo, vars: { ...vars, link: `${env().APP_BASE_URL}/research/submissions/${submissionId}` }, submissionId, facultyId: null, idempotencyBase: `researchnotice:${submissionId}:v${sub.currentVersion}`, actor: SYSTEM });
+      await sendEmail({ purpose: "RESEARCH_NOTICE", to: researchTo, vars: { ...vars, link: appUrl(`/research/submissions/${submissionId}`) }, submissionId, facultyId: null, idempotencyBase: `researchnotice:${submissionId}:v${sub.currentVersion}`, actor: SYSTEM });
     }
   } catch (e) {
     console.error("[afterSubmit] export/email failed", e);

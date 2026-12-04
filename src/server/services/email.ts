@@ -4,7 +4,7 @@ import type { AcademicYear, EmailAttempt, EmailCorrection, ExportFile, Faculty, 
 import { newId } from "../store/fileStore";
 import { audit, SYSTEM, type Actor } from "../audit";
 import { emailProvider } from "../email/provider";
-import { env } from "../env";
+import { appUrl, env } from "../env";
 import { appConfig, renderTemplate } from "./config";
 import { UserError, normalizeEmail, nowIso, reasonRequired } from "./common";
 
@@ -99,7 +99,7 @@ export async function emailVarsFor(sub: Submission, faculty: Faculty): Promise<R
     name: faculty.displayName,
     year: ay?.label ?? sub.academicYearId,
     reference: sub.id,
-    link: `${env().APP_BASE_URL}/faculty/submissions/${sub.id}`,
+    link: appUrl(`/faculty/submissions/${sub.id}`),
     status: "",
     message: "",
   };

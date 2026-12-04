@@ -60,3 +60,12 @@ export function sessionSecret(): string {
   if (env().NODE_ENV === "production") throw new Error("SESSION_SECRET missing");
   return "development-only-session-secret-change-me-0000";
 }
+
+/**
+ * Absolute URL for links in outgoing emails, built from APP_BASE_URL (e.g.
+ * https://rts.greatlakes.edu.in). Trailing slashes on the base are ignored so links never contain "//".
+ */
+export function appUrl(path: string): string {
+  const base = env().APP_BASE_URL.trim().replace(/\/+$/, "");
+  return `${base}/${path.replace(/^\/+/, "")}`;
+}

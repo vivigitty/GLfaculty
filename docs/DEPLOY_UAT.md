@@ -1,7 +1,8 @@
 # UAT deployment runbook (Ubuntu 24.04 VM)
 
 Single-server deployment: Node.js app (systemd) behind nginx with HTTPS, YAML data on the VM's disk.
-Replace `SERVER_IP` with the server's address (or its DNS name if IT assigns one).
+Users and email links use the DNS name **`rts.greatlakes.edu.in`**. `SERVER_IP` below is only for SSH/admin
+access to the VM; never put the IP in `APP_BASE_URL`.
 
 ## Layout
 | What | Where |
@@ -89,7 +90,7 @@ RESEARCH_EMAIL_FROM=
 RESEARCH_RECOVERY_EMAIL=
 SESSION_SECRET=<paste the openssl output>
 SESSION_TTL_MINUTES=120
-APP_BASE_URL=https://SERVER_IP
+APP_BASE_URL=https://rts.greatlakes.edu.in
 EMAIL_PROVIDER=smtp
 EMAIL_FROM="RTS Office <rts-office@your-college.edu>"
 ADMIN_NOTIFY_EMAIL=rts-office@your-college.edu
@@ -176,10 +177,11 @@ curl -s http://127.0.0.1:3000/api/health
 ```
 
 ## 7. HTTPS with nginx
-Prefer a certificate from college IT (with a DNS name such as `rts.<college>.edu`). For UAT a self-signed
-certificate works; testers accept the browser warning once.
+Prefer a certificate from college IT for `rts.greatlakes.edu.in` (install it as `/etc/ssl/certs/rts.crt` and
+`/etc/ssl/private/rts.key`). For UAT a self-signed certificate for the DNS name works; testers accept the
+browser warning once.
 ```bash
-sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout /etc/ssl/private/rts.key -out /etc/ssl/certs/rts.crt -subj "/CN=SERVER_IP" -addext "subjectAltName=IP:SERVER_IP"
+sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout /etc/ssl/private/rts.key -out /etc/ssl/certs/rts.crt -subj "/CN=rts.greatlakes.edu.in" -addext "subjectAltName=DNS:rts.greatlakes.edu.in"
 ```
 ```bash
 sudo tee /etc/nginx/sites-available/rts >/dev/null <<'EOF'
@@ -234,7 +236,7 @@ Ask IT to include `/var/lib/rts` and `/var/backups/rts` in VM backups/snapshots.
 UAT ends (`npm run restore -- <backup folder>`, with the service stopped).
 
 ## 10. Smoke test (from a laptop on VPN)
-1. `https://SERVER_IP` → accept the certificate warning → Admin tab → sign in.
+1. `https://rts.greatlakes.edu.in` → accept the certificate warning → Admin tab → sign in.
 2. Admin → Academic years: check the year, window dates and policy version.
 3. Faculty master → add a tester with an address you can read → Issue code → confirm the email arrives.
 4. In another browser (or private window), sign in as that faculty member, fill and submit a record → initial PDF email.
@@ -380,16 +382,30 @@ password?" link is hidden, the reset page says reset is not set up, and the Rese
    ```bash
    sudo grep '^APP_BASE_URL=' /opt/rts/app/.env.local
    ```
-   It must be the `https://` address people use (e.g. `https://SERVER_IP`), never `localhost`. If the
+   It must be the `https://` address people use (`https://rts.greatlakes.edu.in`), never `localhost` or an IP address. If the
    line is missing the app falls back to `http://localhost:3000` and emailed links will not work.
 2. Add the `RESEARCH_SMTP_*` and `RESEARCH_RECOVERY_EMAIL` lines (§4a) to `.env.local`.
 3. `sudo systemctl restart rts`, then open `/login?role=research` and check the link appears.
 4. Request a link and confirm the email arrives at the Research recovery address with an `https://`
    link to the server. Completing it changes the Research password.
 
+### Release — email links use the DNS name
+All links in outgoing emails (access codes, submission/approval PDFs, Admin/Research notices, policy
+notices, Research password reset) are built from `APP_BASE_URL`. To move them from the IP to the DNS name:
+1. Ask IT to point `rts.greatlakes.edu.in` at the server, and check from a laptop on VPN that
+   `https://rts.greatlakes.edu.in` opens the portal (install a certificate for that name, §7).
+2. Set the line in `/opt/rts/app/.env.local`:
+   ```bash
+   sudo sed -i 's#^APP_BASE_URL=.*#APP_BASE_URL=https://rts.greatlakes.edu.in#' /opt/rts/app/.env.local
+   sudo grep '^APP_BASE_URL=' /opt/rts/app/.env.local
+   ```
+3. `sudo systemctl restart rts`. Emails sent from then on carry the DNS link; emails already sent keep the
+   old link (use Admin resend if someone needs a fresh one).
+
 ## Troubleshooting
 | Symptom | Check |
 |---|---|
+| Emailed links point at an IP address or `localhost` | `APP_BASE_URL` in `.env.local` (see "email links use the DNS name"); restart `rts`. |
 | Login succeeds but immediately asks to sign in again | You are on `http://`; use `https://` (secure cookies). |
 | 502 Bad Gateway | `sudo systemctl status rts`, `journalctl -u rts -n 100` |
 | Service exits with "SESSION_SECRET must be at least 32 characters", "ADMIN_LOGIN_PASSWORD_HASH is required" or "RESEARCH_LOGIN_PASSWORD_HASH is required" | `.env.local` values missing or file not readable by `rts` |
